@@ -32,11 +32,22 @@
 | **F-09** | **Content Calendar & Automated Scheduled Reels Queue** | Full-screen 2×3 Scheduled Reels Grid + Active Queue Inspector drawer, schedule/reschedule/cancel/retry dispatch API, and background scheduler cron worker. | `08A/B` | ✅ Completed |
 | **F-10** | **Personal Brand Kit Studio** | Per-member brand colors, font stack, 4 word-synced subtitle presets, default voice & watermark safe-zone controls with live 9:16 preview stage persisted to DB. | `10A/B` | ✅ Completed |
 | **F-11** | **Video Credits Billing, Plan Tiers & Immutable Audit Ledger** | Real `credit_ledger` table, credit balance telemetry, plan tier cards, instant top-up simulation/Stripe hook, and CSV audit log export. | `11A/B` | ✅ Completed |
-| **F-12** | **Account Profile, Security Vault, Webhooks & API Keys** | Profile/timezone settings, TOTP 2FA & active device session revocation, Discord/Slack/email render webhooks, headless API key generation, and isolated workspace deletion. | `12A/B` | ⏳ Pending |
+| **F-12** | **Account Profile, Security Vault, Webhooks & API Keys** | Profile/timezone settings, TOTP 2FA & active device session revocation, Discord/Slack/email render webhooks, headless API key generation, and isolated workspace deletion. | `12A/B` | ✅ Completed |
 
 ---
 
 ## 3. Feature Implementation Log (Proof of Work)
+
+### 2026-11-28 — Feature `F-12` Completed & Verified (Account Profile, Security Vault, Webhooks & API Keys — `dev` branch — 12/12 Features Complete)
+- **Files Created / Updated:**
+  - `apps/web/src/lib/account-settings.ts` (Idempotent `user_account_vault` table; `AES-256-GCM` encryption for live API keys, webhook signing secrets, TOTP secrets, and optional Gemini/ElevenLabs BYOK keys; RFC-6238 HMAC-SHA1 6-digit TOTP generator & verifier; salted scrypt password rotation; multi-device `sessions` revocation; HMAC-SHA256 signed Discord/Slack webhook test ping; and cascading isolated workspace purge)
+  - `apps/web/src/app/api/v1/account/settings/route.ts`, `password/route.ts`, `totp/route.ts`, `sessions/route.ts`, `sessions/[id]/route.ts`, `webhooks/test/route.ts`, `api-key/regenerate/route.ts`, and `workspace/route.ts` (All 8 authenticated, tenant-isolated `/api/v1/account/*` route modules)
+  - `apps/web/src/components/AccountSettingsClient.tsx` & `apps/web/src/app/dashboard/settings/page.tsx` (Responsive 2×2 modular Account & Developer Vault matching Stitch `12A` Desktop & `12B` Mobile quick-jump layout)
+- **Verification Proof:**
+  - `npm --prefix apps/web run typecheck` (`tsc --noEmit`): **0 errors**.
+  - Live `F-12` Security & Isolation E2E Suite (`8/8` scenarios on `http://localhost:3010`): **Passed** (`401` auth guards across all 11 endpoints + SSR redirect, `409` slug uniqueness & `aes256gcm:` ciphertext check, password rotation + live login with new password, RFC-6238 TOTP setup/verify/disable, cross-tenant `404` session guard + perimeter session revocation, HMAC-SHA256 signed webhook ping + HTTPS guard, `ak_live_...` API key rotation, and isolated workspace cascade deletion leaving other tenants untouched).
+  - Live Browser QA (`6/6` checks on `http://localhost:3010/dashboard/settings`, `0` console errors): **Passed** (Profile update & `Save All Changes`, RFC-6238 TOTP enable/disable, secondary mobile session creation & bulk revocation, Discord HMAC-signed test ping, API key reveal/rotation, Danger Zone confirmation guard, and `390×844` mobile layout).
+- **Next Active Milestone:** Port `/api/v1/*` backend service to standalone Go (`apps/api` — Golang 1.23+ + `Chi` Router + Goroutine Workers + Cron Scheduler).
 
 ### 2026-11-28 — Feature `F-11` Completed & Verified (Video Credits Billing, Plan Tiers & Immutable Audit Ledger — `dev` branch)
 - **Files Created / Updated:**
