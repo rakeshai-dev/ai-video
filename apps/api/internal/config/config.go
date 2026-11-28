@@ -1,0 +1,154 @@
+package config
+
+import (
+	"bufio"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+type Config struct {
+	Port                  string
+	Env                   string
+	RepoRoot              string
+	WebRoot               string
+	EngineRoot            string
+	DBPath                string
+	RendersDir            string
+	GeminiAPIKey          string
+	GroqAPIKey            string
+	ElevenLabsAPIKey      string
+	MetaAppID             string
+	MetaAppSecret         string
+	StripeSecretKey       string
+	VaultEncryptionSecret string
+	AppURL                string
+}
+
+func Load() *Config {
+	cwd, _ := os.Getwd()
+	repoRoot := resolveRepoRoot(cwd)
+	webRoot := filepath.Join(repoRoot, "apps", "web")
+
+	// Load .env.local and .env from apps/web and repo root (without overwriting explicit OS env vars)
+	loadDotEnvFile(filepath.Join(webRoot, ".env.local"))
+	loadDotEnvFile(filepath.Join(webRoot, ".env"))
+	loadDotEnvFile(filepath.Join(repoRoot, ".env.local"))
+	loadDotEnvFile(filepath.Join(repoRoot, ".env"))
+
+	port := getEnv("GO_API_PORT", getEnv("PORT", "8080"))
+	env := getEnv("GO_ENV", getEnv("NODE_ENV", "development"))
+
+	dbPath := os.Getenv("ANIMORA_DB_PATH")
+	if dbPath == "" {
+		dbPath = filepath.Join(webRoot, "data", "animora-studio.sqlite")
+	} else if !filepath.IsAbs(dbPath) {
+		dbPath = filepath.Join(repoRoot, dbPath)
+	}
+
+	rendersDir := filepath.Join(webRoot, "data", "renders")
+	_ = os.MkdirAll(rendersDir, 0755)
+
+	vaultKey := os.Getenv("ACCOUNT_VAULT_KEY")
+	if vaultKey == "" {
+		vaultKey = os.Getenv("IG_TOKEN_ENCRYPTION_KEY")
+	}
+	if vaultKey == "" {
+		vaultKey = "animora-dev-aes256-gcm-account-vault-secret-2026"
+	}
+
+	return &Config{
+		Port:                  port,
+		Env:                   env,
+		RepoRoot:              repoRoot,
+		WebRoot:               webRoot,
+		EngineRoot:            filepath.Join(repoRoot, "packages", "video-engine"),
+		DBPath:                dbPath,
+		RendersDir:            rendersDir,
+		GeminiAPIKey:          os.Getenv("GEMINI_API_KEY"),
+		GroqAPIKey:            os.Getenv("GROQ_API_KEY"),
+		ElevenLabsAPIKey:      os.Getenv("ELEVENLABS_API_KEY"),
+		MetaAppID:             os.Getenv("META_APP_ID"),
+		MetaAppSecret:         os.Getenv("META_APP_SECRET"),
+		StripeSecretKey:       os.Getenv("STRIPE_SECRET_KEY"),
+		VaultEncryptionSecret: vaultKey,
+		AppURL:                getEnv("NEXT_PUBLIC_APP_URL", "http://localhost:3010"),
+	}
+}
+
+func IsRealAPIKey(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if len(trimmed) < 16 {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	placeholders := []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "xxxx", "0000"}
+	for _, p := range placeholders {
+		if strings.Contains(lower, p) {
+			return false
+		}
+	}
+	return true
+}
+
+func IsRealStripeKey(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if len(trimmed) < 32 {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	for _, p := range []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "animora"} {
+		if strings.Contains(lower, p) {
+			return false
+		}
+	}
+	return strings.HasPrefix(trimmed, "sk_live_") || strings.HasPrefix(trimmed, "sk_test_")
+}
+
+func getEnv(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}
+
+func resolveRepoRoot(start string) string {
+	cur := start
+	for i := 0; i < 5; i++ {
+		if _, err := os.Stat(filepath.Join(cur, "PROJECT_STATUS.md")); err == nil {
+			return cur
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return start
+}
+
+func loadDotEnvFile(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		idx := strings.IndexByte(line, '=')
+		if idx <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:idx])
+		val := strings.TrimSpace(line[idx+1:])
+		val = strings.Trim(val, `"'`)
+		if _, exists := os.LookupEnv(key); !exists && key != "" {
+			_ = os.Setenv(key, val)
+		}
+	}
+}

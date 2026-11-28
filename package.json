@@ -4,6 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "npm --prefix apps/web run dev",
+    "dev:api": "cd apps/api && go run ./cmd/server",
+    "build:api": "cd apps/api && go build -o bin/animora-api.exe ./cmd/server",
     "build": "npm --prefix apps/web run build",
     "start": "npm --prefix apps/web run start",
     "render:prototype": "npm --prefix packages/video-engine run render:prototype"

@@ -1,0 +1,407 @@
+package handlers
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/rakeshai-dev/ai-video/apps/api/internal/config"
+)
+
+type VoicePersona struct {
+	VoiceID             string `json:"voiceId"`
+	Provider            string `json:"provider"`
+	Name                string `json:"name"`
+	Initials            string `json:"initials"`
+	AccentAndTone       string `json:"accentAndTone"`
+	IdealFor            string `json:"idealFor"`
+	SampleDuration      string `json:"sampleDuration"`
+	IsFreeUnlimited     bool   `json:"isFreeUnlimited"`
+	FallbackEdgeVoiceID string `json:"fallbackEdgeVoiceId"`
+}
+
+var VoiceCatalog = []VoicePersona{
+	{
+		VoiceID:             "en-US-ChristopherNeural",
+		Provider:            "edge_tts",
+		Name:                "Christopher",
+		Initials:            "CH",
+		AccentAndTone:       "US Male • Deep & Authoritative",
+		IdealFor:            "STEM, Tech & Explainer breakdowns",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     true,
+		FallbackEdgeVoiceID: "en-US-ChristopherNeural",
+	},
+	{
+		VoiceID:             "en-US-AnaNeural",
+		Provider:            "edge_tts",
+		Name:                "Ana",
+		Initials:            "AN",
+		AccentAndTone:       "US Female • Cheerful Kids Voice",
+		IdealFor:            "Kids Counting, ABCs & Storybooks",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     true,
+		FallbackEdgeVoiceID: "en-US-AnaNeural",
+	},
+	{
+		VoiceID:             "en-US-AriaNeural",
+		Provider:            "edge_tts",
+		Name:                "Aria",
+		Initials:            "AR",
+		AccentAndTone:       "US Female • Crisp Reels Host",
+		IdealFor:            "High-retention Myth vs. Fact Reels",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     true,
+		FallbackEdgeVoiceID: "en-US-AriaNeural",
+	},
+	{
+		VoiceID:             "en-IN-NeerjaNeural",
+		Provider:            "edge_tts",
+		Name:                "Neerja",
+		Initials:            "NJ",
+		AccentAndTone:       "Indian English • Warm Educator",
+		IdealFor:            "Academic lessons & NCERT/JEE topics",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     true,
+		FallbackEdgeVoiceID: "en-IN-NeerjaNeural",
+	},
+	{
+		VoiceID:             "JBFqnCBsd6RMkjVDRZzb",
+		Provider:            "elevenlabs",
+		Name:                "George (Pro)",
+		Initials:            "GG",
+		AccentAndTone:       "British Studio • Warm Narrator",
+		IdealFor:            "Documentary & Historical Explainers",
+		SampleDuration:      "0:05",
+		IsFreeUnlimited:     false,
+		FallbackEdgeVoiceID: "en-US-ChristopherNeural",
+	},
+	{
+		VoiceID:             "EXAVITQu4vr4xnSDxMaL",
+		Provider:            "elevenlabs",
+		Name:                "Sarah (Pro)",
+		Initials:            "SR",
+		AccentAndTone:       "US Studio • Conversational Creator",
+		IdealFor:            "Finance, Startup & Product Reels",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     false,
+		FallbackEdgeVoiceID: "en-US-AriaNeural",
+	},
+	{
+		VoiceID:             "XrExE9yKIg1WjnnlVkGX",
+		Provider:            "elevenlabs",
+		Name:                "Matilda (Pro)",
+		Initials:            "MT",
+		AccentAndTone:       "Expressive • Kids & Storytelling",
+		IdealFor:            "Early learning & Illustrated fables",
+		SampleDuration:      "0:04",
+		IsFreeUnlimited:     false,
+		FallbackEdgeVoiceID: "en-US-AnaNeural",
+	},
+	{
+		VoiceID:             "onwK4e9ZLuTAKqWW03F9",
+		Provider:            "elevenlabs",
+		Name:                "Daniel (Pro)",
+		Initials:            "DN",
+		AccentAndTone:       "Deep Broadcast • News & Stats",
+		IdealFor:            "Data counters & Market benchmarks",
+		SampleDuration:      "0:05",
+		IsFreeUnlimited:     false,
+		FallbackEdgeVoiceID: "en-US-ChristopherNeural",
+	},
+}
+
+func FindVoicePersona(voiceID string) (VoicePersona, bool) {
+	for _, v := range VoiceCatalog {
+		if v.VoiceID == voiceID {
+			return v, true
+		}
+	}
+	return VoicePersona{}, false
+}
+
+var sampleMP3Map = map[string]string{
+	"en-US-ChristopherNeural": "solar_01.mp3",
+	"en-US-AnaNeural":         "sc_03.mp3",
+	"en-US-AriaNeural":        "sc_01.mp3",
+	"en-IN-NeerjaNeural":      "sc_02.mp3",
+	"JBFqnCBsd6RMkjVDRZzb":    "solar_02.mp3",
+	"EXAVITQu4vr4xnSDxMaL":    "sc_04.mp3",
+	"XrExE9yKIg1WjnnlVkGX":    "sc_03.mp3",
+	"onwK4e9ZLuTAKqWW03F9":    "sc_05.mp3",
+}
+
+type BrainstormIdea struct {
+	ID                     string `json:"id"`
+	Badge                  string `json:"badge"`
+	Title                  string `json:"title"`
+	HookLine               string `json:"hookLine"`
+	VisualConcept          string `json:"visualConcept"`
+	RecommendedTemplate    string `json:"recommendedTemplate"`
+	RecommendedDurationSec int    `json:"recommendedDurationSec"`
+	RecommendedVoiceID     string `json:"recommendedVoiceId"`
+}
+
+func (s *Server) HandleGetVoices(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"elevenlabsConfigured": config.IsRealAPIKey(s.Cfg.ElevenLabsAPIKey),
+		"voices":               VoiceCatalog,
+	})
+}
+
+func (s *Server) HandleVoiceAudition(w http.ResponseWriter, r *http.Request) {
+	voiceID := r.URL.Query().Get("voiceId")
+	if voiceID == "" {
+		voiceID = "en-US-ChristopherNeural"
+	}
+
+	sampleFile, ok := sampleMP3Map[voiceID]
+	if !ok {
+		if v, found := FindVoicePersona(voiceID); found {
+			sampleFile = sampleMP3Map[v.FallbackEdgeVoiceID]
+		}
+	}
+	if sampleFile == "" {
+		sampleFile = "sc_01.mp3"
+	}
+
+	audioPath := filepath.Join(s.Cfg.EngineRoot, "public", "audio", sampleFile)
+	f, err := os.Open(audioPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Voice audition sample not found.")
+		return
+	}
+	defer f.Close()
+
+	stat, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Unable to stat audio sample.")
+		return
+	}
+
+	w.Header().Set("Content-Type", "audio/mpeg")
+	w.Header().Set("Accept-Ranges", "bytes")
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.ServeContent(w, r, sampleFile, stat.ModTime(), f)
+}
+
+func isValidTemplate(t string) bool {
+	switch t {
+	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion":
+		return true
+	}
+	return false
+}
+
+func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Topic           string `json:"topic"`
+		PrimaryTemplate string `json:"primaryTemplate"`
+		DurationSec     int    `json:"durationSec"`
+		VariationSeed   int    `json:"variationSeed"`
+	}
+	if err := decodeJSON(r, &body); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid brainstorm prompt.")
+		return
+	}
+
+	topic := strings.TrimSpace(body.Topic)
+	if len(topic) < 2 || len(topic) > 400 {
+		writeError(w, http.StatusBadRequest, "Please enter a topic, niche, or question (at least 2 characters).")
+		return
+	}
+
+	tpl := body.PrimaryTemplate
+	if tpl == "" {
+		tpl = "diagram_flow"
+	} else if !isValidTemplate(tpl) {
+		writeError(w, http.StatusBadRequest, "Invalid animation template.")
+		return
+	}
+
+	dur := body.DurationSec
+	if dur == 0 {
+		dur = 60
+	}
+	if dur != 30 && dur != 60 && dur != 90 {
+		writeError(w, http.StatusBadRequest, "Duration must be 30, 60, or 90 seconds.")
+		return
+	}
+
+	ideas, provider := s.generateBrainstormIdeas(topic, tpl, dur, body.VariationSeed)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":       "ok",
+		"providerUsed": provider,
+		"ideas":        ideas,
+	})
+}
+
+func (s *Server) generateBrainstormIdeas(topic, primaryTemplate string, durationSec, seed int) ([]BrainstormIdea, string) {
+	// Tier 1: Gemini 2.5 Flash if real API key is configured
+	if config.IsRealAPIKey(s.Cfg.GeminiAPIKey) {
+		if ideas, err := callGeminiBrainstorm(s.Cfg.GeminiAPIKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
+			return ideas, "gemini-2.5-flash"
+		}
+	}
+
+	// Tier 2: Groq Llama 3.3 70B if real API key is configured
+	if config.IsRealAPIKey(s.Cfg.GroqAPIKey) {
+		if ideas, err := callGroqBrainstorm(s.Cfg.GroqAPIKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
+			return ideas, "groq-llama-3.3-70b"
+		}
+	}
+
+	// Tier 3: Deterministic Topic-Aware Go Brainstorm Synthesis
+	cleanTopic := strings.Title(strings.TrimSpace(topic))
+	if len(cleanTopic) > 64 {
+		cleanTopic = cleanTopic[:64]
+	}
+
+	variantTag := ""
+	if seed > 0 {
+		variantTag = fmt.Sprintf(" (Angle #%d)", (seed%9)+2)
+	}
+
+	return []BrainstormIdea{
+		{
+			ID:                     "idea_1",
+			Badge:                  "STEP-BY-STEP MECHANISM",
+			Title:                  fmt.Sprintf("How %s Works Under the Hood%s", cleanTopic, variantTag),
+			HookLine:               fmt.Sprintf("Most people use %s every single day—without knowing the hidden 3-stage mechanism powering it.", topic),
+			VisualConcept:          "3-node animated vector flowchart tracing input signal, active conversion, and real-world output.",
+			RecommendedTemplate:    primaryTemplate,
+			RecommendedDurationSec: durationSec,
+			RecommendedVoiceID:     "en-US-ChristopherNeural",
+		},
+		{
+			ID:                     "idea_2",
+			Badge:                  "MYTH VS. VERIFIED FACT",
+			Title:                  fmt.Sprintf("3 Myths vs. Facts About %s", cleanTopic),
+			HookLine:               fmt.Sprintf("90%% of beginners believe this popular myth about %s—here is what measured data actually proves.", topic),
+			VisualConcept:          "High-contrast split comparison cards flipping red misconceptions into emerald verified facts.",
+			RecommendedTemplate:    "split_comparison",
+			RecommendedDurationSec: durationSec,
+			RecommendedVoiceID:     "en-US-AriaNeural",
+		},
+		{
+			ID:                     "idea_3",
+			Badge:                  "DATA & BENCHMARK",
+			Title:                  fmt.Sprintf("%s by the Numbers in %ds", cleanTopic, durationSec),
+			HookLine:               fmt.Sprintf("One surprising number explains why %s is transforming the entire field faster than expected.", topic),
+			VisualConcept:          "Animated stat counters and 3-bar benchmark chart highlighting efficiency breakthroughs.",
+			RecommendedTemplate:    "stat_counter",
+			RecommendedDurationSec: durationSec,
+			RecommendedVoiceID:     "en-IN-NeerjaNeural",
+		},
+		{
+			ID:                     "idea_4",
+			Badge:                  "VISUAL STORYBOOK",
+			Title:                  fmt.Sprintf("Explain %s Like I'm 10!", cleanTopic),
+			HookLine:               fmt.Sprintf("Imagine %s as a tiny super-fast factory—let's zoom inside and watch every step come alive!", topic),
+			VisualConcept:          "Playful counting badges and illustrated motion zoom cards synced word-for-word.",
+			RecommendedTemplate:    "kids_counting",
+			RecommendedDurationSec: int(math.Max(30, float64(durationSec))),
+			RecommendedVoiceID:     "en-US-AnaNeural",
+		},
+		{
+			ID:                     "idea_5",
+			Badge:                  "DEEP-DIVE CINEMA",
+			Title:                  fmt.Sprintf("The Future Impact of %s", cleanTopic),
+			HookLine:               fmt.Sprintf("Within the next 5 years, %s will reshape how every creator and engineer builds—here's why.", topic),
+			VisualConcept:          "Cinematic dark-tech motion frames with smooth Ken Burns camera zoom and callout badges.",
+			RecommendedTemplate:    "illustrated_motion",
+			RecommendedDurationSec: durationSec,
+			RecommendedVoiceID:     "en-US-ChristopherNeural",
+		},
+	}, "animora-go-deterministic"
+}
+
+func callGeminiBrainstorm(apiKey, topic, tpl string, durationSec int) ([]BrainstormIdea, error) {
+	prompt := fmt.Sprintf(`Generate exactly 5 short educational video ideas as a JSON array for topic: %q. Each item must have keys: id, badge, title, hookLine, visualConcept, recommendedTemplate (one of diagram_flow, kids_counting, split_comparison, stat_counter, illustrated_motion; prefer %s), recommendedDurationSec (%d), recommendedVoiceId (en-US-ChristopherNeural). Return raw JSON array only.`, topic, tpl, durationSec)
+
+	reqBody, _ := json.Marshal(map[string]any{
+		"contents": []map[string]any{
+			{"parts": []map[string]string{{"text": prompt}}},
+		},
+		"generationConfig": map[string]any{
+			"responseMimeType": "application/json",
+		},
+	})
+
+	client := &http.Client{Timeout: 6 * time.Second}
+	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=%s", apiKey)
+	resp, err := client.Post(url, "application/json", bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("gemini status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+		return nil, fmt.Errorf("empty gemini response")
+	}
+	var ideas []BrainstormIdea
+	if err := json.Unmarshal([]byte(parsed.Candidates[0].Content.Parts[0].Text), &ideas); err != nil {
+		return nil, err
+	}
+	return ideas, nil
+}
+
+func callGroqBrainstorm(apiKey, topic, tpl string, durationSec int) ([]BrainstormIdea, error) {
+	prompt := fmt.Sprintf(`Return JSON object {"ideas":[...]} with 5 educational video concepts for topic %q. Fields: id, badge, title, hookLine, visualConcept, recommendedTemplate (%s), recommendedDurationSec (%d), recommendedVoiceId ("en-US-ChristopherNeural").`, topic, tpl, durationSec)
+	reqBody, _ := json.Marshal(map[string]any{
+		"model": "llama-3.3-70b-versatile",
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt},
+		},
+		"response_format": map[string]string{"type": "json_object"},
+	})
+	req, _ := http.NewRequest("POST", "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 6 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("groq status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
+		return nil, fmt.Errorf("empty groq choices")
+	}
+	var wrapper struct {
+		Ideas []BrainstormIdea `json:"ideas"`
+	}
+	if err := json.Unmarshal([]byte(parsed.Choices[0].Message.Content), &wrapper); err != nil {
+		return nil, err
+	}
+	return wrapper.Ideas, nil
+}

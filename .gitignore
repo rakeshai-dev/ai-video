@@ -12,6 +12,8 @@ node_modules/
 .next/
 dist/
 out/
+apps/api/bin/
+*.exe
 *.log
 *.tsbuildinfo
 
