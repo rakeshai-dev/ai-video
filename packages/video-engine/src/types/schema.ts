@@ -5,7 +5,8 @@ export type SceneType =
   | "stat_counter"
   | "illustrated_motion"
   | "character_explainer"
-  | "cartoon_story";
+  | "cartoon_story"
+  | "cartoon_3d";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -154,6 +155,47 @@ export interface CartoonStoryProps {
   actors: CartoonActorSpec[];
 }
 
+// Template 8: Real Three.js 3D WebGL CGI Cartoon Engine (Stand By Me Doraemon / Pixar 3D Style)
+export type Character3DRole =
+  | "robot_cat"
+  | "kid_boy"
+  | "girl_friend"
+  | "bully_kid"
+  | "lion_3d"
+  | "cat_3d"
+  | "donkey_3d";
+
+export type Action3DType =
+  | "talk_wave"
+  | "panic_jump"
+  | "pull_gadget"
+  | "fly_copter"
+  | "walk_happy"
+  | "celebrate_3d"
+  | "fight_3d"
+  | "record_3d";
+
+export interface Actor3DSpec {
+  role: Character3DRole;
+  action: Action3DType;
+  slot: "left" | "center_left" | "center" | "center_right" | "right";
+  has_copter?: boolean;
+}
+
+export interface Cartoon3DProps {
+  world_preset:
+    | "bedroom_3d"
+    | "pocket_magic_3d"
+    | "park_portal_3d"
+    | "sky_flight_3d"
+    | "park_friends_3d"
+    | "sunset_town_3d";
+  camera_rig?: "orbit_smooth" | "dolly_in" | "hero_low_angle" | "sky_tracking";
+  gadget_prop?: "none" | "bamboo_copter" | "anywhere_door" | "time_gadget";
+  callout_3d?: string;
+  actors: Actor3DSpec[];
+}
+
 export type AnyAnimationProps =
   | KidsCountingProps
   | DiagramFlowProps
@@ -161,7 +203,8 @@ export type AnyAnimationProps =
   | StatCounterProps
   | IllustratedMotionProps
   | CharacterExplainerProps
-  | CartoonStoryProps;
+  | CartoonStoryProps
+  | Cartoon3DProps;
 
 export interface SceneData {
   scene_id: string;

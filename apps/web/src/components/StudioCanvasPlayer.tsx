@@ -1215,6 +1215,145 @@ function renderCartoonStoryPreview(
   ctx.restore();
 }
 
+function renderCartoon3DPreview(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  isPortrait: boolean,
+  props: Record<string, unknown>,
+  progress: number,
+  localTimeMs: number
+) {
+  const tSec = localTimeMs / 1000;
+  const boxX = isPortrait ? 70 : 140;
+  const boxY = isPortrait ? 330 : 210;
+  const boxW = W - boxX * 2;
+  const boxH = isPortrait ? 1120 : 620;
+  const preset = String(props.world_preset || "bedroom_3d");
+
+  ctx.save();
+  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 38);
+  ctx.clip();
+
+  // Shaded 3D Stage Sky & Floor
+  const bg = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+  if (preset === "sky_flight_3d") {
+    bg.addColorStop(0, "#0284C7");
+    bg.addColorStop(0.75, "#7DD3FC");
+    bg.addColorStop(1, "#22C55E");
+  } else if (preset === "sunset_town_3d") {
+    bg.addColorStop(0, "#EA580C");
+    bg.addColorStop(0.65, "#FBBF24");
+    bg.addColorStop(0.66, "#15803D");
+    bg.addColorStop(1, "#14532D");
+  } else {
+    bg.addColorStop(0, "#38BDF8");
+    bg.addColorStop(0.64, "#BAE6FD");
+    bg.addColorStop(0.65, preset === "bedroom_3d" ? "#D97706" : "#22C55E");
+    bg.addColorStop(1, preset === "bedroom_3d" ? "#92400E" : "#15803D");
+  }
+  ctx.fillStyle = bg;
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+
+  // 3D Pink Portal Door if park_portal_3d
+  if (preset === "park_portal_3d" || props.gadget_prop === "anywhere_door") {
+    drawRoundedRect(ctx, W / 2 - 90, boxY + boxH * 0.34, 180, 320, 12);
+    ctx.fillStyle = "#67E8F9";
+    ctx.fill();
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = "#DB2777";
+    ctx.stroke();
+  }
+
+  // Shaded Glossy 3D Robot Cat (Left) + 3D Schoolboy (Right) with Specular Gradients
+  const orbitShift = Math.sin(-0.35 + progress * 0.7) * 32;
+  const flyY = preset === "sky_flight_3d" ? -90 + Math.sin(tSec * 3.5) * 26 : 0;
+
+  // 1. Glossy 3D Blue Robot Cat
+  const rx = W / 2 - 145 + orbitShift;
+  const ry = boxY + boxH * 0.62 + flyY + Math.sin(tSec * 4) * 8;
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath();
+  ctx.ellipse(rx, boxY + boxH * 0.76, 75, 18, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const blue3D = ctx.createRadialGradient(rx - 28, ry - 115, 12, rx, ry - 80, 96);
+  blue3D.addColorStop(0, "#7DD3FC");
+  blue3D.addColorStop(0.45, "#0096FF");
+  blue3D.addColorStop(1, "#0369A1");
+
+  ctx.fillStyle = blue3D;
+  ctx.beginPath();
+  ctx.arc(rx, ry + 32, 68, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(rx, ry - 82, 82, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#FFFFFF";
+  ctx.beginPath();
+  ctx.arc(rx, ry - 70, 64, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#EF4444";
+  ctx.beginPath();
+  ctx.arc(rx, ry - 82, 14, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#FBBF24";
+  ctx.beginPath();
+  ctx.arc(rx, ry - 10, 15, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Glossy 3D Schoolboy in Yellow Shirt & Glasses
+  const kx = W / 2 + 145 + orbitShift;
+  const ky = boxY + boxH * 0.62 + flyY + Math.abs(Math.sin(tSec * 6)) * -18;
+  ctx.fillStyle = "rgba(0,0,0,0.28)";
+  ctx.beginPath();
+  ctx.ellipse(kx, boxY + boxH * 0.76, 68, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = "#FACC15";
+  drawRoundedRect(ctx, kx - 52, ky - 20, 104, 112, 42);
+  ctx.fill();
+
+  const skin3D = ctx.createRadialGradient(kx - 20, ky - 105, 10, kx, ky - 82, 76);
+  skin3D.addColorStop(0, "#FFF7ED");
+  skin3D.addColorStop(0.6, "#FFEDD5");
+  skin3D.addColorStop(1, "#FDBA74");
+  ctx.fillStyle = skin3D;
+  ctx.beginPath();
+  ctx.arc(kx, ky - 84, 68, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = "#0F172A";
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(kx - 22, ky - 86, 18, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(kx + 22, ky - 86, 18, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Badge + Callout
+  drawRoundedRect(ctx, boxX + 28, boxY + 26, 360, 48, 24);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+  ctx.fill();
+  ctx.fillStyle = "#7DD3FC";
+  ctx.font = `800 19px "JetBrains Mono", monospace`;
+  ctx.textAlign = "left";
+  ctx.fillText("🎬 REAL-TIME 3D WEBGL ENGINE", boxX + 48, boxY + 51);
+
+  const callout = String(props.callout_3d || "🤖✨ 3D FUTURE GADGET!");
+  drawRoundedRect(ctx, W / 2 - 290, boxY + boxH - 94, 580, 64, 32);
+  ctx.fillStyle = "#FEF08A";
+  ctx.fill();
+  ctx.fillStyle = "#1E1B4B";
+  ctx.font = `900 24px "Space Grotesk", "Nirmala UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText(wrapLines(ctx, callout, 540, 1)[0], W / 2, boxY + boxH - 61);
+
+  ctx.restore();
+}
+
 function renderWordSyncedSubtitles(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1571,6 +1710,8 @@ export default function StudioCanvasPlayer({
       );
     } else if (engine === "cartoon_story") {
       renderCartoonStoryPreview(ctx, W, H, isPortrait, props, progress, localMs);
+    } else if (engine === "cartoon_3d") {
+      renderCartoon3DPreview(ctx, W, H, isPortrait, props, progress, localMs);
     } else {
       renderDiagramFlow(ctx, W, H, isPortrait, props, progress);
     }

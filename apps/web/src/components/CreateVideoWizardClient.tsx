@@ -27,6 +27,12 @@ const INSPIRATION_PRESETS: Array<{
   template: SceneType;
 }> = [
   {
+    emoji: "🤖",
+    label: "3D Dora-Bot Gadget Story",
+    prompt: "3D robot cat pulls a magical gadget and sky copter from his 4D pocket to help his schoolboy best friend fly above the town",
+    template: "cartoon_3d",
+  },
+  {
     emoji: "🦁",
     label: "Lions, Cat & Donkey Story",
     prompt: "Two lions are fighting each other and a cat and a donkey are recording this video, then they spread this video in the whole forest",
@@ -44,12 +50,6 @@ const INSPIRATION_PRESETS: Array<{
     prompt: "Count 1 to 5 shiny orchard apples and learn alphabet letters A to E",
     template: "kids_counting",
   },
-  {
-    emoji: "🔋",
-    label: "EV Myths vs Facts",
-    prompt: "3 Myths vs. Real Facts about how lithium-ion EV batteries age in winter",
-    template: "split_comparison",
-  },
 ];
 
 const ANIMATION_ENGINES: Array<{
@@ -57,6 +57,7 @@ const ANIMATION_ENGINES: Array<{
   label: string;
   icon: string;
 }> = [
+  { id: "cartoon_3d", label: "Real 3D CGI Cartoon (Doraemon / Pixar Style)", icon: "view_in_ar" },
   { id: "cartoon_story", label: "2D Cartoon Story (Multi-Animal Stage)", icon: "pets" },
   { id: "character_explainer", label: "2D Talking Cartoon Host & Board", icon: "face" },
   { id: "diagram_flow", label: "Technical Flowchart & Diagrams", icon: "account_tree" },
@@ -343,6 +344,8 @@ export default function CreateVideoWizardClient({
 
   const templateLabel = (tpl: SceneType) => {
     switch (tpl) {
+      case "cartoon_3d":
+        return "Real-Time 3D WebGL CGI Engine";
       case "cartoon_story":
         return "2D Multi-Animal Cartoon Story";
       case "character_explainer":

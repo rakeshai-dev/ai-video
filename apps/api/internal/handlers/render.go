@@ -596,6 +596,7 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		"AnimoraVideo",
 		outputMp4Path,
 		"--props=" + propsPath,
+		"--gl=angle",
 		"--concurrency=2",
 	}
 	chromePath := `C:\Program Files\Google\Chrome\Application\chrome.exe`

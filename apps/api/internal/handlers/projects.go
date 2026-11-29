@@ -188,6 +188,17 @@ func BuildDefaultAnimationProps(sceneType, headline, topicTitle string, sceneIdx
 				{"species": "donkey", "action": "laugh_point", "position": "foreground_right", "flip_x": true},
 			},
 		}
+	case "cartoon_3d":
+		return map[string]any{
+			"world_preset": "bedroom_3d",
+			"camera_rig":   "orbit_smooth",
+			"gadget_prop":  "time_gadget",
+			"callout_3d":   "🤖✨ जादुई 3D गैजेट कमाल!",
+			"actors": []map[string]any{
+				{"role": "robot_cat", "action": "pull_gadget", "slot": "center_left"},
+				{"role": "kid_boy", "action": "panic_jump", "slot": "center_right"},
+			},
+		}
 	default:
 		return map[string]any{
 			"flow_direction": "auto",
@@ -687,9 +698,224 @@ func buildDynamicCartoonStoryScenes(title, topicPrompt, hookLine, language strin
 	return out
 }
 
+func buildDynamicCartoon3DScenes(title, topicPrompt, language string, voiceSpeed float64) []SceneData {
+	isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topicPrompt) || containsDevanagari(title) || strings.Contains(strings.ToLower(topicPrompt), "hindi")
+
+	type beat3D struct {
+		head  string
+		narr  string
+		props map[string]any
+	}
+
+	var beats []beat3D
+	if isHindi {
+		beats = []beat3D{
+			{
+				head: "नोबी के कमरे में होमवर्क का हंगामा! 😭📚",
+				narr: "अरे डोरा-बॉट मेरी मदद करो! स्कूल का इतना सारा होमवर्क मिला है और बाहर पार्क में सब दोस्त मेरा इंतज़ार कर रहे हैं!",
+				props: map[string]any{
+					"world_preset": "bedroom_3d",
+					"camera_rig":   "dolly_in",
+					"gadget_prop":  "none",
+					"callout_3d":   "😭 डोरा-बॉट प्लीज़ कोई जादुई गैजेट निकालो!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "panic_jump", "slot": "center_right"},
+					},
+				},
+			},
+			{
+				head: "4D पॉकेट से निकला जादुई 3D गैजेट! 🤖✨",
+				narr: "अरे रोना बंद करो मेरे दोस्त! देखो मेरी जादुई फोर-डी पॉकेट से निकला है सुपर स्मार्ट टाइम गैजेट और उड़ने वाला ताकेकॉप्टर!",
+				props: map[string]any{
+					"world_preset": "pocket_magic_3d",
+					"camera_rig":   "orbit_smooth",
+					"gadget_prop":  "time_gadget",
+					"callout_3d":   "✨ टन-टड़ा! 4D पॉकेट का सुपर गैजेट!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "pull_gadget", "slot": "center_left"},
+						{"role": "kid_boy", "action": "celebrate_3d", "slot": "center_right"},
+					},
+				},
+			},
+			{
+				head: "खुला कहीं भी जाने वाला गुलाबी 3D दरवाज़ा! 🚪🌈",
+				narr: "चलो अब गुलाबी जादुई दरवाज़ा खोलते हैं! जैसे ही दरवाज़ा खुला, सामने चमकता हुआ पार्क और खुला नीला आसमान आ गया!",
+				props: map[string]any{
+					"world_preset": "park_portal_3d",
+					"camera_rig":   "hero_low_angle",
+					"gadget_prop":  "anywhere_door",
+					"callout_3d":   "🚪 कहीं भी जाने वाला 3D दरवाज़ा खुला!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "walk_happy", "slot": "left"},
+						{"role": "kid_boy", "action": "walk_happy", "slot": "right"},
+					},
+				},
+			},
+			{
+				head: "ताकेकॉप्टर लगाकर बादलों के ऊपर उड़ान! 🚁☁️",
+				narr: "सिर पर ताकेकॉप्टर लगाया और ज़ूम! दोनों दोस्त सफेद रुई जैसे बादलों को चीरते हुए पूरे शहर की छतों के ऊपर उड़ने लगे!",
+				props: map[string]any{
+					"world_preset": "sky_flight_3d",
+					"camera_rig":   "sky_tracking",
+					"gadget_prop":  "bamboo_copter",
+					"callout_3d":   "🚁 वाह! बादलों के बीच 3D सुपर उड़ान!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "fly_copter", "slot": "center_left", "has_copter": true},
+						{"role": "kid_boy", "action": "fly_copter", "slot": "center_right", "has_copter": true},
+					},
+				},
+			},
+			{
+				head: "पार्क में सारे दोस्तों ने देखा 3D कमाल! 🎉🤩",
+				narr: "जब दोनों आसमान से सीधे पार्क के पाइप वाले मैदान में उतरे, तो शिज़ु और तकेशी यह जादुई नज़ारा देखकर खुशी से उछल पड़े!",
+				props: map[string]any{
+					"world_preset": "park_friends_3d",
+					"camera_rig":   "orbit_smooth",
+					"gadget_prop":  "none",
+					"callout_3d":   "🤩 पार्क के दोस्तों में मची धूम!",
+					"actors": []map[string]any{
+						{"role": "girl_friend", "action": "celebrate_3d", "slot": "left"},
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "celebrate_3d", "slot": "center_right"},
+						{"role": "bully_kid", "action": "celebrate_3d", "slot": "right"},
+					},
+				},
+			},
+			{
+				head: "सच्ची दोस्ती और शाम का सुनहरा नज़ारा! 🌅💙",
+				narr: "हर मुश्किल में साथ निभाने वाला ऐसा प्यारा रोबोट दोस्त हो तो ज़िंदगी मज़ेदार बन जाती है! वीडियो पसंद आया तो अभी लाइक और फॉलो करो!",
+				props: map[string]any{
+					"world_preset": "sunset_town_3d",
+					"camera_rig":   "dolly_in",
+					"gadget_prop":  "none",
+					"callout_3d":   "💙 सबसे पक्की 3D दोस्ती! लाइक और फॉलो करें!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "talk_wave", "slot": "center_right"},
+					},
+				},
+			},
+		}
+	} else {
+		beats = []beat3D{
+			{
+				head: "Homework Panic in the 3D Bedroom! 😭📚",
+				narr: "Help me Dora-Bot! I have a giant stack of homework on my desk and everyone is already waiting for me at the playground!",
+				props: map[string]any{
+					"world_preset": "bedroom_3d",
+					"camera_rig":   "dolly_in",
+					"gadget_prop":  "none",
+					"callout_3d":   "😭 HELP ME DORA-BOT!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "panic_jump", "slot": "center_right"},
+					},
+				},
+			},
+			{
+				head: "Magical 4D Pocket Gadget Reveal! 🤖✨",
+				narr: "Don't worry my best friend! Look what just floated out of my magical four-D pocket—the glowing Time Gadget and twin Sky Copters!",
+				props: map[string]any{
+					"world_preset": "pocket_magic_3d",
+					"camera_rig":   "orbit_smooth",
+					"gadget_prop":  "time_gadget",
+					"callout_3d":   "✨ TA-DA! 4D POCKET FUTURE GADGET!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "pull_gadget", "slot": "center_left"},
+						{"role": "kid_boy", "action": "celebrate_3d", "slot": "center_right"},
+					},
+				},
+			},
+			{
+				head: "Opening the 3D Pink Portal Door! 🚪🌈",
+				narr: "One turn of the golden knob swings open the magical pink portal door—stepping straight from the room into the sunny town park!",
+				props: map[string]any{
+					"world_preset": "park_portal_3d",
+					"camera_rig":   "hero_low_angle",
+					"gadget_prop":  "anywhere_door",
+					"callout_3d":   "🚪 MAGICAL 3D PORTAL DOOR!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "walk_happy", "slot": "left"},
+						{"role": "kid_boy", "action": "walk_happy", "slot": "right"},
+					},
+				},
+			},
+			{
+				head: "Soaring Through 3D Clouds with Sky-Copters! 🚁☁️",
+				narr: "Spinning rotors lift them high into the blue sky, banking smoothly past fluffy white three-D clouds above miniature town rooftops!",
+				props: map[string]any{
+					"world_preset": "sky_flight_3d",
+					"camera_rig":   "sky_tracking",
+					"gadget_prop":  "bamboo_copter",
+					"callout_3d":   "🚁 FLYING ABOVE THE 3D TOWN!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "fly_copter", "slot": "center_left", "has_copter": true},
+						{"role": "kid_boy", "action": "fly_copter", "slot": "center_right", "has_copter": true},
+					},
+				},
+			},
+			{
+				head: "All Friends Cheer at the 3D Park! 🎉🤩",
+				narr: "Touching down right beside the playground pipes, their neighborhood friends jump and cheer in amazement at the futuristic gadget!",
+				props: map[string]any{
+					"world_preset": "park_friends_3d",
+					"camera_rig":   "orbit_smooth",
+					"gadget_prop":  "none",
+					"callout_3d":   "🤩 AMAZED AT THE 3D PLAYGROUND!",
+					"actors": []map[string]any{
+						{"role": "girl_friend", "action": "celebrate_3d", "slot": "left"},
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "celebrate_3d", "slot": "center_right"},
+						{"role": "bully_kid", "action": "celebrate_3d", "slot": "right"},
+					},
+				},
+			},
+			{
+				head: "Golden Sunset Best-Friends Finale! 🌅💙",
+				narr: "With a futuristic robot cat by your side, every single day turns into a magical adventure! Like and follow for more three-D stories!",
+				props: map[string]any{
+					"world_preset": "sunset_town_3d",
+					"camera_rig":   "dolly_in",
+					"gadget_prop":  "none",
+					"callout_3d":   "💙 BEST FRIENDS FOREVER IN 3D!",
+					"actors": []map[string]any{
+						{"role": "robot_cat", "action": "talk_wave", "slot": "center_left"},
+						{"role": "kid_boy", "action": "talk_wave", "slot": "center_right"},
+					},
+				},
+			},
+		}
+	}
+
+	out := make([]SceneData, 0, len(beats))
+	for i, b := range beats {
+		wc := len(strings.Fields(b.narr))
+		durMs := int(math.Min(9500, math.Max(6200, math.Round((float64(wc)*300.0)/voiceSpeed+800.0))))
+		scHex, _ := security.RandomHex(4)
+		out = append(out, SceneData{
+			SceneID:          "sc_" + scHex,
+			OrderIndex:       i + 1,
+			SceneType:        "cartoon_3d",
+			OnScreenHeadline: b.head,
+			NarrationText:    b.narr,
+			VisualPrompt:     fmt.Sprintf("%s — %s", title, b.head),
+			AnimationProps:   b.props,
+			WordTimestamps:   GenerateEstimatedWordTimestamps(b.narr, durMs),
+			DurationMs:       durMs,
+		})
+	}
+	return out
+}
+
 func (s *Server) generateStoryboardScenes(userID, title, topicPrompt, hookLine, mode, customScript, language string, durationSec int, primaryTemplate string, voiceSpeed float64) ([]SceneData, string) {
 	if voiceSpeed <= 0 {
 		voiceSpeed = 1.0
+	}
+
+	// Dedicated Real-Time 3D CGI Doraemon-Style Story Director (~40s / 6 scenes)
+	if primaryTemplate == "cartoon_3d" && mode != "custom_script" {
+		return buildDynamicCartoon3DScenes(title, topicPrompt, language, voiceSpeed), "animora-3d-cgi-director"
 	}
 
 	// Dedicated Multi-Character 2D Cartoon Story Arc Director (~40s / 6 scenes)

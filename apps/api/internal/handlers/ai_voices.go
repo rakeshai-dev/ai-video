@@ -219,7 +219,7 @@ func (s *Server) HandleVoiceAudition(w http.ResponseWriter, r *http.Request) {
 
 func isValidTemplate(t string) bool {
 	switch t {
-	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion", "character_explainer", "cartoon_story":
+	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion", "character_explainer", "cartoon_story", "cartoon_3d":
 		return true
 	}
 	return false
@@ -296,6 +296,56 @@ func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, durationSec, seed int, language string) ([]BrainstormIdea, string) {
 	geminiKey, groqKey := s.resolveAIKeys(userID)
+
+	if primaryTemplate == "cartoon_3d" {
+		isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topic) || strings.Contains(strings.ToLower(topic), "hindi")
+		if isHindi {
+			return []BrainstormIdea{
+				{
+					ID:                     "idea_1",
+					Badge:                  "REAL 3D CGI EPISODE",
+					Title:                  "डोरा-बॉट का जादुई 4D गैजेट और आसमान की सैर! 🤖🚁✨",
+					HookLine:               "अरे नोबी रोना बंद करो! आज मेरी जादुई पॉकेट से निकलेगा सबसे कमाल का 3D गैजेट और ताकेकॉप्टर!",
+					VisualConcept:          "Real Three.js 3D WebGL CGI: 3D Bedroom -> Glowing 4D Gadget -> 3D Pink Portal Door -> 3D Sky Flight over Town -> 3D Park Friends!",
+					RecommendedTemplate:    "cartoon_3d",
+					RecommendedDurationSec: durationSec,
+					RecommendedVoiceID:     "JBFqnCBsd6RMkjVDRZzb",
+				},
+				{
+					ID:                     "idea_2",
+					Badge:                  "3D PORTAL ADVENTURE",
+					Title:                  "कहीं भी जाने वाला गुलाबी 3D दरवाज़ा! 🚪🌈🤖",
+					HookLine:               "जब होमवर्क के डर से भागा नोबी, तब डोरा-बॉट ने खोला जादुई 3D गुलाबी दरवाज़ा!",
+					VisualConcept:          "Full 3D WebGL perspective camera orbiting 3D Robot Cat, 3D Boy with glasses, swinging 3D Portal Door, and 3D playground pipes.",
+					RecommendedTemplate:    "cartoon_3d",
+					RecommendedDurationSec: durationSec,
+					RecommendedVoiceID:     "hi-IN-MadhurNeural",
+				},
+			}, "animora-3d-cgi-director"
+		}
+		return []BrainstormIdea{
+			{
+				ID:                     "idea_1",
+				Badge:                  "REAL 3D CGI EPISODE",
+				Title:                  "Dora-Bot's Magical 3D Gadget & Sky Copter Adventure! 🤖🚁✨",
+				HookLine:               "Don't cry over your test paper! Watch what comes out of my magical 4D pocket in full 3D!",
+				VisualConcept:          "Real Three.js 3D WebGL CGI: 3D Bedroom -> 4D Pocket Gadget -> Swinging 3D Pink Portal Door -> 3D Cloud Flight -> Sunset Park Finale!",
+				RecommendedTemplate:    "cartoon_3d",
+				RecommendedDurationSec: durationSec,
+				RecommendedVoiceID:     "JBFqnCBsd6RMkjVDRZzb",
+			},
+			{
+				ID:                     "idea_2",
+				Badge:                  "3D PORTAL ADVENTURE",
+				Title:                  "Through the 3D Pink Portal Door! 🚪🌈🤖",
+				HookLine:               "One turn of the golden doorknob opens a glowing 3D portal straight into the clouds!",
+				VisualConcept:          "Real-time 3D WebGL lighting, soft shadows, orbiting 3D camera, and syllable-synced 3D characters.",
+				RecommendedTemplate:    "cartoon_3d",
+				RecommendedDurationSec: durationSec,
+				RecommendedVoiceID:     "en-US-AnaNeural",
+			},
+		}, "animora-3d-cgi-director"
+	}
 
 	if primaryTemplate == "cartoon_story" {
 		isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topic) || strings.Contains(strings.ToLower(topic), "hindi")

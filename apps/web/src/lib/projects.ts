@@ -8,7 +8,8 @@ export type SceneType =
   | "stat_counter"
   | "illustrated_motion"
   | "character_explainer"
-  | "cartoon_story";
+  | "cartoon_story"
+  | "cartoon_3d";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -153,6 +154,17 @@ export function buildDefaultAnimationProps(
           { species: "lion_rival", action: "fight_right", position: "center_right", flip_x: true },
           { species: "cat", action: "record_phone", position: "foreground_left" },
           { species: "donkey", action: "laugh_point", position: "foreground_right", flip_x: true },
+        ],
+      };
+    case "cartoon_3d":
+      return {
+        world_preset: "bedroom_3d",
+        camera_rig: "orbit_smooth",
+        gadget_prop: "time_gadget",
+        callout_3d: "🤖✨ 3D FUTURE GADGET!",
+        actors: [
+          { role: "robot_cat", action: "pull_gadget", slot: "center_left" },
+          { role: "kid_boy", action: "celebrate_3d", slot: "center_right" },
         ],
       };
     case "diagram_flow":

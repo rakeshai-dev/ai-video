@@ -28,6 +28,7 @@ const SCENE_TEMPLATES: Array<{
   shortLabel: string;
   icon: string;
 }> = [
+  { id: "cartoon_3d", label: "Real 3D CGI Cartoon", shortLabel: "3D CGI", icon: "view_in_ar" },
   { id: "cartoon_story", label: "2D Cartoon Story", shortLabel: "STORY", icon: "pets" },
   { id: "character_explainer", label: "2D Talking Cartoon", shortLabel: "CARTOON", icon: "face" },
   { id: "diagram_flow", label: "Diagram Flow", shortLabel: "FLOW", icon: "account_tree" },
@@ -980,6 +981,103 @@ export default function StoryboardStudioClient({
                 updateActiveSceneLocalAndScheduleSave((sc) => ({
                   ...sc,
                   animation_props: { ...sc.animation_props, takeaway_label: e.target.value },
+                }))
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (type === "cartoon_3d") {
+      return (
+        <div className="space-y-3">
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              3D WebGL World Environment
+            </label>
+            <select
+              value={String(props.world_preset || "bedroom_3d")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, world_preset: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="bedroom_3d">🏠 3D Cozy Bedroom &amp; Study Desk</option>
+              <option value="pocket_magic_3d">✨ 3D 4D-Pocket Gadget Reveal</option>
+              <option value="park_portal_3d">🚪 3D Park + Pink Portal Door</option>
+              <option value="sky_flight_3d">🚁 3D Sky Flight Over Town &amp; Clouds</option>
+              <option value="park_friends_3d">🎉 3D Playground Pipes &amp; Friends</option>
+              <option value="sunset_town_3d">🌅 3D Golden Sunset Finale</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              3D Perspective Camera Rig
+            </label>
+            <select
+              value={String(props.camera_rig || "orbit_smooth")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, camera_rig: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="orbit_smooth">🎥 Smooth 3D Cinema Orbit</option>
+              <option value="dolly_in">🔍 3D Perspective Dolly Push-In</option>
+              <option value="hero_low_angle">⚡ Heroic Low-Angle 3D Sweep</option>
+              <option value="sky_tracking">☁️ Mid-Air 3D Flight Tracking</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              3D Gadget Prop
+            </label>
+            <select
+              value={String(props.gadget_prop || "none")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, gadget_prop: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="none">None (Character Focus)</option>
+              <option value="time_gadget">✨ Glowing 3D Future Gadget Orb</option>
+              <option value="anywhere_door">🚪 Hinged 3D Pink Portal Door</option>
+              <option value="bamboo_copter">🚁 Spinning 3D Head Sky-Copters</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              3D Story Banner Text
+            </label>
+            <input
+              type="text"
+              value={String(props.callout_3d || "🤖✨ 3D FUTURE GADGET!")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave((sc) => ({
+                  ...sc,
+                  animation_props: { ...sc.animation_props, callout_3d: e.target.value },
                 }))
               }
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
