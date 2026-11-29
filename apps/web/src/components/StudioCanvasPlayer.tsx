@@ -847,6 +847,249 @@ function renderIllustratedMotion(
   ctx.fillText(badgeText, W / 2, badgeY + 38);
 }
 
+function renderCharacterExplainer(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  isPortrait: boolean,
+  props: Record<string, unknown>,
+  progress: number,
+  localTimeMs: number,
+  timestamps: WordTimestamp[],
+  headline: string
+) {
+  const tSec = localTimeMs / 1000;
+  const rawSteps = Array.isArray(props.steps) ? (props.steps as Array<Record<string, unknown>>) : [];
+  const steps =
+    rawSteps.length > 0
+      ? rawSteps.slice(0, 3)
+      : [
+          { badge: "POINT 01", title: "1. Core Concept", detail: headline, icon: "💡", accent_hex: "#F59E0B" },
+          { badge: "POINT 02", title: "2. Live Mechanism", detail: "Step-by-step visual proof", icon: "⚡", accent_hex: "#10B981" },
+          { badge: "POINT 03", title: "3. Smart Takeaway", detail: "Real-world compounding result", icon: "🚀", accent_hex: "#6366F1" },
+        ];
+
+  const activeIdx = Math.min(steps.length - 1, Math.floor(clamp(progress, 0, 0.999) * steps.length));
+  const activeWord = timestamps.find(
+    (w) => localTimeMs >= w.start_ms - 25 && localTimeMs <= w.end_ms + 35
+  );
+  const isSpeaking = Boolean(activeWord);
+  const mouthOpen = isSpeaking
+    ? 0.28 + 0.72 * Math.abs(Math.sin(tSec * 15))
+    : 0;
+
+  // 1. Draw 3-Step Explainer Board
+  const boardX = isPortrait ? 80 : W * 0.46;
+  const boardY = isPortrait ? 335 : 215;
+  const boardW = isPortrait ? W - 160 : W * 0.48;
+  const boardH = isPortrait ? 495 : 530;
+
+  ctx.save();
+  drawRoundedRect(ctx, boardX, boardY, boardW, boardH, 32);
+  ctx.fillStyle = "rgba(15, 23, 42, 0.94)";
+  ctx.fill();
+  ctx.lineWidth = 3.5;
+  ctx.strokeStyle = "rgba(99, 102, 241, 0.7)";
+  ctx.stroke();
+
+  const boardTitle = String(props.board_title || `📚 ${headline}`);
+  ctx.fillStyle = "#FDE68A";
+  ctx.font = `800 24px "Space Grotesk", "Nirmala UI", sans-serif`;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText(wrapLines(ctx, boardTitle, boardW - 60, 1)[0], boardX + 28, boardY + 38);
+
+  steps.forEach((st, idx) => {
+    const cardY = boardY + 74 + idx * 134;
+    const isAct = idx === activeIdx;
+    const accent = String(st.accent_hex || (idx === 0 ? "#F59E0B" : idx === 1 ? "#10B981" : "#6366F1"));
+
+    drawRoundedRect(ctx, boardX + 24, cardY, boardW - 48, 118, 20);
+    ctx.fillStyle = isAct ? "rgba(30, 41, 59, 0.98)" : "rgba(15, 23, 42, 0.75)";
+    ctx.fill();
+    ctx.lineWidth = isAct ? 3 : 1.5;
+    ctx.strokeStyle = isAct ? accent : "rgba(148, 163, 184, 0.25)";
+    ctx.stroke();
+
+    // Icon badge
+    ctx.font = `36px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.fillText(String(st.icon || "⚡"), boardX + 68, cardY + 58);
+
+    // Title & Detail
+    ctx.textAlign = "left";
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `800 26px "Space Grotesk", "Nirmala UI", sans-serif`;
+    ctx.fillText(
+      wrapLines(ctx, String(st.title || `Step ${idx + 1}`), boardW - 180, 1)[0],
+      boardX + 112,
+      cardY + 42
+    );
+
+    ctx.fillStyle = isAct ? "#FDE68A" : "#94A3B8";
+    ctx.font = `600 20px "Plus Jakarta Sans", "Nirmala UI", sans-serif`;
+    ctx.fillText(
+      wrapLines(ctx, String(st.detail || ""), boardW - 180, 1)[0],
+      boardX + 112,
+      cardY + 80
+    );
+  });
+  ctx.restore();
+
+  // 2. Draw 2D Rigged Talking Sheru Bhai
+  const rigCx = isPortrait ? 305 : 410;
+  const rigCy = (isPortrait ? 1155 : 590) + Math.sin(tSec * 3) * 6 + (isSpeaking ? Math.sin(tSec * 11) * 4 : 0);
+
+  ctx.save();
+  ctx.translate(rigCx, rigCy);
+
+  // Swaying tail
+  ctx.save();
+  ctx.translate(-75, 110);
+  ctx.rotate((Math.sin(tSec * 4.2) * 14 * Math.PI) / 180);
+  ctx.strokeStyle = "#D97706";
+  ctx.lineWidth = 14;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.quadraticCurveTo(-55, -25, -48, -95);
+  ctx.stroke();
+  ctx.restore();
+
+  // Pointer Right Arm aiming at board
+  ctx.save();
+  ctx.translate(78, 25);
+  const armDeg = (isPortrait ? -52 + activeIdx * 14 : -24 + activeIdx * 14) + Math.sin(tSec * 9) * (isSpeaking ? 5 : 2);
+  ctx.rotate((armDeg * Math.PI) / 180);
+  drawRoundedRect(ctx, -10, -18, 95, 36, 18);
+  ctx.fillStyle = "#DC2626";
+  ctx.fill();
+  // Pointer stick
+  ctx.strokeStyle = "#FBBF24";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(85, -4);
+  ctx.lineTo(175, -48);
+  ctx.stroke();
+  ctx.fillStyle = "#FEF08A";
+  ctx.beginPath();
+  ctx.arc(178, -50, 9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Hoodie Torso
+  drawRoundedRect(ctx, -85, -5, 170, 165, 36);
+  ctx.fillStyle = "#DC2626";
+  ctx.fill();
+  ctx.strokeStyle = "#7F1D1D";
+  ctx.lineWidth = 4;
+  ctx.stroke();
+
+  // Gold Chain
+  ctx.strokeStyle = "#FBBF24";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(0, 5, 42, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+
+  // Mane
+  ctx.fillStyle = "#78350F";
+  ctx.beginPath();
+  ctx.arc(0, -105, 102, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Ears
+  ctx.fillStyle = "#D97706";
+  ctx.beginPath();
+  ctx.arc(-68, -172, 22, 0, Math.PI * 2);
+  ctx.arc(68, -172, 22, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Lion Face
+  ctx.fillStyle = "#F59E0B";
+  ctx.beginPath();
+  ctx.ellipse(0, -102, 74, 68, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Blinking Eyes + Cool Translucent Aviators
+  const blink = (localTimeMs % 2650) > 2480 ? 0.12 : 1;
+  [-30, 30].forEach((ex) => {
+    ctx.fillStyle = "#FFFFFF";
+    ctx.beginPath();
+    ctx.ellipse(ex, -116, 15, 16 * blink, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (blink > 0.3) {
+      ctx.fillStyle = "#0F172A";
+      ctx.beginPath();
+      ctx.arc(ex + 2, -116, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    drawRoundedRect(ctx, ex - 24, -132, 48, 32, 10);
+    ctx.fillStyle = "rgba(15, 23, 42, 0.34)";
+    ctx.fill();
+    ctx.strokeStyle = "#FBBF24";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  });
+
+  // Animated Eyebrows
+  const browLift = isSpeaking ? -5 * mouthOpen : 0;
+  ctx.strokeStyle = "#451A03";
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.moveTo(-50, -140 + browLift);
+  ctx.quadraticCurveTo(-30, -148 + browLift, -10, -140 + browLift);
+  ctx.moveTo(10, -140 + browLift);
+  ctx.quadraticCurveTo(30, -148 + browLift, 50, -140 + browLift);
+  ctx.stroke();
+
+  // Lip-Sync Speaking Mouth
+  ctx.fillStyle = "#FEF3C7";
+  ctx.beginPath();
+  ctx.ellipse(0, -64 + mouthOpen * 6, 34, 22 + mouthOpen * 6, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isSpeaking && mouthOpen > 0.15) {
+    ctx.fillStyle = "#450A0A";
+    ctx.beginPath();
+    ctx.ellipse(0, -58 + mouthOpen * 5, 20, 8 + mouthOpen * 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#FB7185";
+    ctx.beginPath();
+    ctx.ellipse(0, -52 + mouthOpen * 8, 12, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    ctx.strokeStyle = "#451A03";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(0, -64, 18, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 3. Comic Speech Bubble beside Sheru Bhai
+  const bubble = String(props.speech_bubble || "असली फॉर्मूला समझो! 💡🔥");
+  const bx = isPortrait ? 535 : 90;
+  const by = isPortrait ? 965 + Math.sin(tSec * 4) * 5 : 230;
+  const bw = isPortrait ? 450 : 480;
+  ctx.save();
+  drawRoundedRect(ctx, bx, by, bw, 118, 26);
+  ctx.fillStyle = "#FEF08A";
+  ctx.fill();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = "#F59E0B";
+  ctx.stroke();
+  ctx.fillStyle = "#1E1B4B";
+  ctx.font = `900 26px "Space Grotesk", "Nirmala UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const bLines = wrapLines(ctx, bubble, bw - 40, 2);
+  bLines.forEach((ln, li) => {
+    ctx.fillText(ln, bx + bw / 2, by + (bLines.length === 1 ? 59 : 42 + li * 34));
+  });
+  ctx.restore();
+}
+
 function renderWordSyncedSubtitles(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1188,6 +1431,18 @@ export default function StudioCanvasPlayer({
         progress,
         scene.on_screen_headline,
         scene.image_url
+      );
+    } else if (engine === "character_explainer") {
+      renderCharacterExplainer(
+        ctx,
+        W,
+        H,
+        isPortrait,
+        props,
+        progress,
+        localMs,
+        scene.word_timestamps || [],
+        scene.on_screen_headline
       );
     } else {
       renderDiagramFlow(ctx, W, H, isPortrait, props, progress);

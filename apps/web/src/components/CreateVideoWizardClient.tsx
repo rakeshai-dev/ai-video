@@ -57,6 +57,7 @@ const ANIMATION_ENGINES: Array<{
   label: string;
   icon: string;
 }> = [
+  { id: "character_explainer", label: "2D Talking Cartoon Host & Board", icon: "face" },
   { id: "diagram_flow", label: "Technical Flowchart & Diagrams", icon: "account_tree" },
   { id: "kids_counting", label: "Kids Learning A-Z & Counting", icon: "child_care" },
   { id: "split_comparison", label: "Myth vs. Fact Comparison", icon: "compare" },

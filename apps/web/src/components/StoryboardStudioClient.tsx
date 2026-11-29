@@ -28,6 +28,7 @@ const SCENE_TEMPLATES: Array<{
   shortLabel: string;
   icon: string;
 }> = [
+  { id: "character_explainer", label: "2D Talking Cartoon", shortLabel: "CARTOON", icon: "face" },
   { id: "diagram_flow", label: "Diagram Flow", shortLabel: "FLOW", icon: "account_tree" },
   { id: "kids_counting", label: "Kids Counting", shortLabel: "KIDS", icon: "child_care" },
   { id: "split_comparison", label: "Myth vs. Fact", shortLabel: "SPLIT", icon: "compare_arrows" },
@@ -978,6 +979,70 @@ export default function StoryboardStudioClient({
                 updateActiveSceneLocalAndScheduleSave((sc) => ({
                   ...sc,
                   animation_props: { ...sc.animation_props, takeaway_label: e.target.value },
+                }))
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (type === "character_explainer") {
+      return (
+        <div className="space-y-3">
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              2D Character Animated Hand Prop
+            </label>
+            <select
+              value={String(props.prop_type || "chai")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, prop_type: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="chai">☕ Steaming Cutting Chai Glass</option>
+              <option value="coin">🪙 Spinning Gold Rupee Coin (₹)</option>
+              <option value="dumbbell">💪 Pumping Golden Dumbbell</option>
+              <option value="crown">👑 Royal Crown & Boss Aura</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              Explainer Board Header
+            </label>
+            <input
+              type="text"
+              value={String(props.board_title || `📚 ${activeScene.on_screen_headline}`)}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave((sc) => ({
+                  ...sc,
+                  animation_props: { ...sc.animation_props, board_title: e.target.value },
+                }))
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            />
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              Talking Comic Speech Bubble
+            </label>
+            <input
+              type="text"
+              value={String(props.speech_bubble || "छोटे ध्यान से समझो! 💡🔥")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave((sc) => ({
+                  ...sc,
+                  animation_props: { ...sc.animation_props, speech_bubble: e.target.value },
                 }))
               }
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"

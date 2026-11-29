@@ -6,7 +6,8 @@ export type SceneType =
   | "diagram_flow"
   | "split_comparison"
   | "stat_counter"
-  | "illustrated_motion";
+  | "illustrated_motion"
+  | "character_explainer";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -128,6 +129,18 @@ export function buildDefaultAnimationProps(
         art_style: "dark_tech",
         camera_motion: "zoom_in",
         callout_badge: `✨ ${headline.slice(0, 28)}`,
+      };
+    case "character_explainer":
+      return {
+        character_variant: "sheru_bhai",
+        prop_type: "chai",
+        board_title: `📚 ${headline.slice(0, 30)}`,
+        speech_bubble: "असली फॉर्मूला समझो! 💡🔥",
+        steps: [
+          { badge: "POINT 01", title: "1. Core Concept", detail: headline.slice(0, 42), icon: "💡", accent_hex: "#F59E0B" },
+          { badge: "POINT 02", title: "2. Live Mechanism", detail: "Step-by-step animated breakdown", icon: "⚡", accent_hex: "#10B981" },
+          { badge: "POINT 03", title: "3. Smart Takeaway", detail: "High-retention real-world result", icon: "🚀", accent_hex: "#6366F1" },
+        ],
       };
     case "diagram_flow":
     default:

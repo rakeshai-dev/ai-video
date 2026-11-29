@@ -3,7 +3,8 @@ export type SceneType =
   | "diagram_flow"
   | "split_comparison"
   | "stat_counter"
-  | "illustrated_motion";
+  | "illustrated_motion"
+  | "character_explainer";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -96,12 +97,31 @@ export interface IllustratedMotionProps {
   illustration_theme?: string;
 }
 
+// Template 6: 2D Rigged Talking Character + Live Explainer Board
+export interface ExplainerBoardStep {
+  badge: string;
+  title: string;
+  detail: string;
+  icon: string;
+  accent_hex?: string;
+}
+
+export interface CharacterExplainerProps {
+  character_variant?: "sheru_bhai" | "professor_lion";
+  prop_type: "chai" | "dumbbell" | "coin" | "crown";
+  expression?: "confident" | "excited" | "wise";
+  board_title: string;
+  speech_bubble: string;
+  steps: ExplainerBoardStep[];
+}
+
 export type AnyAnimationProps =
   | KidsCountingProps
   | DiagramFlowProps
   | SplitComparisonProps
   | StatCounterProps
-  | IllustratedMotionProps;
+  | IllustratedMotionProps
+  | CharacterExplainerProps;
 
 export interface SceneData {
   scene_id: string;

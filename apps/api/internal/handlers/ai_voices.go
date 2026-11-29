@@ -216,7 +216,7 @@ func (s *Server) HandleVoiceAudition(w http.ResponseWriter, r *http.Request) {
 
 func isValidTemplate(t string) bool {
 	switch t {
-	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion":
+	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion", "character_explainer":
 		return true
 	}
 	return false

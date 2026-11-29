@@ -150,14 +150,31 @@ func BuildDefaultAnimationProps(sceneType, headline, topicTitle string, sceneIdx
 			},
 		}
 	case "illustrated_motion":
-		badge := cleanHead
-		if len(badge) > 28 {
-			badge = badge[:28]
+		runes := []rune(cleanHead)
+		if len(runes) > 28 {
+			runes = runes[:28]
 		}
 		return map[string]any{
 			"art_style":     "dark_tech",
 			"camera_motion": "zoom_in",
-			"callout_badge": "✨ " + badge,
+			"callout_badge": "✨ " + string(runes),
+		}
+	case "character_explainer":
+		runes := []rune(cleanHead)
+		if len(runes) > 32 {
+			runes = runes[:32]
+		}
+		props := []string{"chai", "coin", "dumbbell", "crown"}
+		return map[string]any{
+			"character_variant": "sheru_bhai",
+			"prop_type":         props[sceneIdx%len(props)],
+			"board_title":       "📚 " + string(runes),
+			"speech_bubble":     "असली फॉर्मूला समझो! 💡🔥",
+			"steps": []map[string]any{
+				{"badge": "POINT 01", "title": "1. Core Concept", "detail": string(runes), "icon": "💡", "accent_hex": "#F59E0B"},
+				{"badge": "POINT 02", "title": "2. How It Works", "detail": "Step-by-step live breakdown", "icon": "⚡", "accent_hex": "#10B981"},
+				{"badge": "POINT 03", "title": "3. Key Takeaway", "detail": "Smart real-world result", "icon": "🚀", "accent_hex": "#6366F1"},
+			},
 		}
 	default:
 		return map[string]any{
