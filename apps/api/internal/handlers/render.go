@@ -562,13 +562,13 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 			"brand_kit": map[string]any{
 				"primary_color": primaryColor,
 				"accent_color":  accentColor,
-				"font_family":   fmt.Sprintf("%s, system-ui, sans-serif", displayFont),
+				"font_family":   fmt.Sprintf(`%s, "Nirmala UI", "Noto Sans Devanagari", system-ui, sans-serif`, displayFont),
 				"brand_name":    watermarkText,
 			},
 			"caption_config": map[string]any{
 				"enabled":         true,
 				"style":           proj.SubtitleStyle,
-				"font_family":     "Plus Jakarta Sans, Inter, system-ui, sans-serif",
+				"font_family":     `Plus Jakarta Sans, "Nirmala UI", "Noto Sans Devanagari", Inter, system-ui, sans-serif`,
 				"text_color":      "#FFFFFF",
 				"highlight_color": "#F59E0B",
 				"position":        "bottom_safe",

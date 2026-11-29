@@ -666,6 +666,26 @@ function renderStatCounter(
   }
 }
 
+const loadedCanvasImageCache = new Map<string, HTMLImageElement>();
+
+function getOrLoadCanvasImage(rawUrl?: string): HTMLImageElement | null {
+  if (!rawUrl || typeof window === "undefined") return null;
+  let browserUrl = rawUrl;
+  if (!rawUrl.startsWith("http") && !rawUrl.startsWith("/") && !rawUrl.startsWith("data:")) {
+    const baseName = rawUrl.split("/").pop() || rawUrl;
+    browserUrl = `/api/v1/scene-image?name=${encodeURIComponent(baseName)}`;
+  }
+  const existing = loadedCanvasImageCache.get(browserUrl);
+  if (existing) {
+    return existing.complete && existing.naturalWidth > 0 ? existing : null;
+  }
+  const img = new window.Image();
+  img.crossOrigin = "anonymous";
+  img.src = browserUrl;
+  loadedCanvasImageCache.set(browserUrl, img);
+  return null;
+}
+
 function renderIllustratedMotion(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -673,7 +693,8 @@ function renderIllustratedMotion(
   isPortrait: boolean,
   props: Record<string, unknown>,
   progress: number,
-  headline: string
+  headline: string,
+  imageUrl?: string
 ) {
   const cameraMotion = String(props.camera_motion || "zoom_in");
   const artStyle = String(props.art_style || "dark_tech");
@@ -719,69 +740,85 @@ function renderIllustratedMotion(
   ctx.scale(scale, scale);
   ctx.translate(-cx, -cy);
 
-  // Rich procedural backdrop
-  ctx.fillStyle = "#111116";
-  ctx.fillRect(frameX - 120, frameY - 120, frameW + 240, frameH + 240);
+  // Rich procedural backdrop (or custom 3D cartoon scene image when present!)
+  const customImg = getOrLoadCanvasImage(imageUrl);
+  if (customImg) {
+    const imgRatio = customImg.naturalWidth / customImg.naturalHeight;
+    const boxRatio = frameW / frameH;
+    let drawW = frameW;
+    let drawH = frameH;
+    if (imgRatio > boxRatio) {
+      drawH = frameH;
+      drawW = frameH * imgRatio;
+    } else {
+      drawW = frameW;
+      drawH = frameW / imgRatio;
+    }
+    ctx.drawImage(customImg, cx - drawW / 2, cy - drawH / 2, drawW, drawH);
+  } else {
+    ctx.fillStyle = "#111116";
+    ctx.fillRect(frameX - 120, frameY - 120, frameW + 240, frameH + 240);
 
-  const glow = ctx.createRadialGradient(cx, cy, 30, cx, cy, frameW * 0.65);
-  glow.addColorStop(0, palette.glow);
-  glow.addColorStop(1, "rgba(9, 9, 11, 0)");
-  ctx.fillStyle = glow;
-  ctx.fillRect(frameX - 120, frameY - 120, frameW + 240, frameH + 240);
+    const glow = ctx.createRadialGradient(cx, cy, 30, cx, cy, frameW * 0.65);
+    glow.addColorStop(0, palette.glow);
+    glow.addColorStop(1, "rgba(9, 9, 11, 0)");
+    ctx.fillStyle = glow;
+    ctx.fillRect(frameX - 120, frameY - 120, frameW + 240, frameH + 240);
 
-  // Perspective schematic grid
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
-  ctx.lineWidth = 2;
-  for (let gx = frameX - 80; gx < frameX + frameW + 80; gx += 70) {
-    ctx.beginPath();
-    ctx.moveTo(gx, frameY - 80);
-    ctx.lineTo(gx, frameY + frameH + 80);
-    ctx.stroke();
-  }
-  for (let gy = frameY - 80; gy < frameY + frameH + 80; gy += 70) {
-    ctx.beginPath();
-    ctx.moveTo(frameX - 80, gy);
-    ctx.lineTo(frameX + frameW + 80, gy);
-    ctx.stroke();
-  }
+    // Perspective schematic grid
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+    ctx.lineWidth = 2;
+    for (let gx = frameX - 80; gx < frameX + frameW + 80; gx += 70) {
+      ctx.beginPath();
+      ctx.moveTo(gx, frameY - 80);
+      ctx.lineTo(gx, frameY + frameH + 80);
+      ctx.stroke();
+    }
+    for (let gy = frameY - 80; gy < frameY + frameH + 80; gy += 70) {
+      ctx.beginPath();
+      ctx.moveTo(frameX - 80, gy);
+      ctx.lineTo(frameX + frameW + 80, gy);
+      ctx.stroke();
+    }
 
-  // Animated concentric orbital rings & vector nodes
-  for (let ring = 1; ring <= 3; ring++) {
-    const radius = ring * (isPortrait ? 115 : 92);
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(progress * Math.PI * (ring % 2 === 0 ? -0.9 : 1.1) + ring);
-    ctx.strokeStyle = ring === 1 ? palette.primary : "rgba(255,255,255,0.14)";
-    ctx.lineWidth = ring === 1 ? 4 : 2;
-    ctx.setLineDash(ring === 2 ? [14, 12] : []);
-    ctx.beginPath();
-    ctx.arc(0, 0, radius, 0, Math.PI * 2);
-    ctx.stroke();
+    // Animated concentric orbital rings & vector nodes
+    for (let ring = 1; ring <= 3; ring++) {
+      const radius = ring * (isPortrait ? 115 : 92);
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(progress * Math.PI * (ring % 2 === 0 ? -0.9 : 1.1) + ring);
+      ctx.strokeStyle = ring === 1 ? palette.primary : "rgba(255,255,255,0.14)";
+      ctx.lineWidth = ring === 1 ? 4 : 2;
+      ctx.setLineDash(ring === 2 ? [14, 12] : []);
+      ctx.beginPath();
+      ctx.arc(0, 0, radius, 0, Math.PI * 2);
+      ctx.stroke();
 
-    // Orbiting satellite node
-    ctx.fillStyle = ring % 2 === 0 ? palette.secondary : palette.primary;
-    ctx.beginPath();
-    ctx.arc(radius, 0, 12, 0, Math.PI * 2);
+      // Orbiting satellite node
+      ctx.fillStyle = ring % 2 === 0 ? palette.secondary : palette.primary;
+      ctx.beginPath();
+      ctx.arc(radius, 0, 12, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Center core emblem
+    drawRoundedRect(ctx, cx - 78, cy - 78, 156, 156, 42);
+    ctx.fillStyle = "rgba(9, 9, 11, 0.9)";
     ctx.fill();
-    ctx.restore();
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = palette.primary;
+    ctx.stroke();
+
+    ctx.fillStyle = palette.primary;
+    ctx.font = `800 46px "Space Grotesk", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("60FPS", cx, cy - 10);
+    ctx.fillStyle = "#A1A1AA";
+    ctx.font = `700 18px "JetBrains Mono", monospace`;
+    ctx.fillText(cameraMotion.replace("_", " ").toUpperCase(), cx, cy + 34);
   }
-
-  // Center core emblem
-  drawRoundedRect(ctx, cx - 78, cy - 78, 156, 156, 42);
-  ctx.fillStyle = "rgba(9, 9, 11, 0.9)";
-  ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = palette.primary;
-  ctx.stroke();
-
-  ctx.fillStyle = palette.primary;
-  ctx.font = `800 46px "Space Grotesk", sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("60FPS", cx, cy - 10);
-  ctx.fillStyle = "#A1A1AA";
-  ctx.font = `700 18px "JetBrains Mono", monospace`;
-  ctx.fillText(cameraMotion.replace("_", " ").toUpperCase(), cx, cy + 34);
 
   ctx.restore();
 
@@ -1149,7 +1186,8 @@ export default function StudioCanvasPlayer({
         isPortrait,
         props,
         progress,
-        scene.on_screen_headline
+        scene.on_screen_headline,
+        scene.image_url
       );
     } else {
       renderDiagramFlow(ctx, W, H, isPortrait, props, progress);

@@ -57,6 +57,7 @@ func main() {
 		// Public endpoints
 		api.Get("/health", srv.HandleHealth)
 		api.Get("/video-file", srv.HandlePublicVideoFile)
+		api.Get("/scene-image", srv.HandleSceneImage)
 
 		// Auth endpoints
 		api.Post("/auth/signup", srv.HandleSignup)

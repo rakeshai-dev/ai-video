@@ -47,6 +47,13 @@ const SingleSceneView: React.FC<{
       : staticFile(scene.voiceover_url)
     : undefined;
 
+  const resolvedImageUrl = scene.image_url
+    ? scene.image_url.startsWith("http") ||
+      scene.image_url.startsWith("data:")
+      ? scene.image_url
+      : staticFile(scene.image_url.replace(/^\/+/, ""))
+    : undefined;
+
   return (
     <AbsoluteFill
       style={{
@@ -167,7 +174,7 @@ const SingleSceneView: React.FC<{
         {scene.scene_type === "illustrated_motion" && (
           <IllustratedMotionScene
             props={scene.animation_props as IllustratedMotionProps}
-            imageUrl={scene.image_url}
+            imageUrl={resolvedImageUrl}
             headline={scene.on_screen_headline}
             durationMs={scene.duration_ms}
             isVertical={isVertical}

@@ -286,6 +286,7 @@ export default function StoryboardStudioClient({
               onScreenHeadline: sceneToSave.on_screen_headline,
               narrationText: sceneToSave.narration_text,
               durationMs: sceneToSave.duration_ms,
+              imageUrl: sceneToSave.image_url ?? "",
               animationProps: sceneToSave.animation_props,
             }),
           }
@@ -1051,6 +1052,24 @@ export default function StoryboardStudioClient({
               }))
             }
             className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+          />
+        </div>
+
+        <div>
+          <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+            Custom Scene / 3D Cartoon Image URL (Optional)
+          </label>
+          <input
+            type="text"
+            placeholder="e.g. images/sheru_01.jpg or https://..."
+            value={String(activeScene.image_url || "")}
+            onChange={(e) =>
+              updateActiveSceneLocalAndScheduleSave((sc) => ({
+                ...sc,
+                image_url: e.target.value,
+              }))
+            }
+            className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white font-mono"
           />
         </div>
       </div>

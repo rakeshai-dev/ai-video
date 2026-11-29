@@ -954,6 +954,7 @@ func (s *Server) HandleUpdateScene(w http.ResponseWriter, r *http.Request) {
 		OnScreenHeadline *string        `json:"onScreenHeadline"`
 		NarrationText    *string        `json:"narrationText"`
 		DurationMs       *int           `json:"durationMs"`
+		ImageURL         *string        `json:"imageUrl"`
 		AnimationProps   map[string]any `json:"animationProps"`
 	}
 	if err := decodeJSON(r, &patch); err != nil {
@@ -1024,6 +1025,9 @@ func (s *Server) HandleUpdateScene(w http.ResponseWriter, r *http.Request) {
 	cur.DurationMs = nextDur
 	cur.AnimationProps = nextProps
 	cur.WordTimestamps = nextWords
+	if patch.ImageURL != nil {
+		cur.ImageURL = strings.TrimSpace(*patch.ImageURL)
+	}
 
 	proj.Scenes[targetIdx] = cur
 	totalMs := 0

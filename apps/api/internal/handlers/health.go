@@ -65,3 +65,25 @@ func (s *Server) HandlePublicVideoFile(w http.ResponseWriter, r *http.Request) {
 
 	http.ServeContent(w, r, fileName, stat.ModTime(), f)
 }
+
+func (s *Server) HandleSceneImage(w http.ResponseWriter, r *http.Request) {
+	name := filepath.Base(r.URL.Query().Get("name"))
+	if name == "" || name == "." || name == "/" {
+		writeError(w, http.StatusBadRequest, "Image name is required.")
+		return
+	}
+	imgPath := filepath.Join(s.Cfg.EngineRoot, "public", "images", name)
+	f, err := os.Open(imgPath)
+	if err != nil {
+		writeError(w, http.StatusNotFound, "Scene image not found.")
+		return
+	}
+	defer f.Close()
+	stat, err := f.Stat()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to stat image.")
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	http.ServeContent(w, r, name, stat.ModTime(), f)
+}

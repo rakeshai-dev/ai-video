@@ -105,12 +105,35 @@ async function tryElevenLabsSynthesis({
   mp3FullPath,
 }) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 14000);
+  const timer = setTimeout(() => controller.abort(), 18000);
   try {
+    const hasHindiScript = /[\u0900-\u097F]/.test(narrationText);
     const speed = Math.min(1.2, Math.max(0.7, Number(voiceSpeed) || 1.0));
     const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
       voiceId
     )}/with-timestamps?output_format=mp3_44100_128`;
+
+    const reqPayload = hasHindiScript
+      ? {
+          text: narrationText,
+          model_id: "eleven_multilingual_v2",
+          voice_settings: {
+            stability: 0.42,
+            similarity_boost: 0.82,
+            style: 0.45,
+            use_speaker_boost: true,
+            speed,
+          },
+        }
+      : {
+          text: narrationText,
+          model_id: "eleven_flash_v2_5",
+          voice_settings: {
+            stability: 0.52,
+            similarity_boost: 0.78,
+            speed,
+          },
+        };
 
     const res = await fetch(url, {
       method: "POST",
@@ -118,15 +141,7 @@ async function tryElevenLabsSynthesis({
         "xi-api-key": elevenlabsApiKey,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        text: narrationText,
-        model_id: "eleven_flash_v2_5",
-        voice_settings: {
-          stability: 0.52,
-          similarity_boost: 0.78,
-          speed,
-        },
-      }),
+      body: JSON.stringify(reqPayload),
       signal: controller.signal,
     });
 
@@ -205,12 +220,18 @@ async function synthesizeOneScene({
     }
   }
 
-  // 2. Secondary / Free Default: Microsoft Edge Neural TTS
+  // 2. Secondary / Free Default: Microsoft Edge Neural TTS (auto-select Hindi voice for Devanagari text!)
+  const hasHindiText = /[\u0900-\u097F]/.test(String(scene.narration_text || ""));
+  const effectiveEdgeVoice =
+    hasHindiText && !String(edgeVoiceId || "").startsWith("hi-")
+      ? "hi-IN-MadhurNeural"
+      : edgeVoiceId;
+
   try {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     const tts = new MsEdgeTTS();
     await withTimeout(
-      tts.setMetadata(edgeVoiceId, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
+      tts.setMetadata(effectiveEdgeVoice, OUTPUT_FORMAT.AUDIO_24KHZ_48KBITRATE_MONO_MP3),
       6000,
       "MsEdgeTTS.setMetadata"
     );
