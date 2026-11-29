@@ -1090,6 +1090,131 @@ function renderCharacterExplainer(
   ctx.restore();
 }
 
+function renderCartoonStoryPreview(
+  ctx: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  isPortrait: boolean,
+  props: Record<string, unknown>,
+  progress: number,
+  localTimeMs: number
+) {
+  const tSec = localTimeMs / 1000;
+  const boxX = isPortrait ? 70 : 140;
+  const boxY = isPortrait ? 330 : 210;
+  const boxW = W - boxX * 2;
+  const boxH = isPortrait ? 1120 : 620;
+
+  ctx.save();
+  drawRoundedRect(ctx, boxX, boxY, boxW, boxH, 38);
+  ctx.clip();
+
+  // Animated Jungle Sky + Grassy Clearing
+  const sky = ctx.createLinearGradient(0, boxY, 0, boxY + boxH);
+  sky.addColorStop(0, "#0284C7");
+  sky.addColorStop(0.58, "#38BDF8");
+  sky.addColorStop(0.6, "#16A34A");
+  sky.addColorStop(1, "#14532D");
+  ctx.fillStyle = sky;
+  ctx.fillRect(boxX, boxY, boxW, boxH);
+
+  // Swaying Jungle Trees
+  [boxX + 45, boxX + boxW - 45].forEach((tx, idx) => {
+    ctx.fillStyle = "#78350F";
+    ctx.fillRect(tx - 24, boxY + 180, 48, 380);
+    ctx.fillStyle = "#15803D";
+    ctx.beginPath();
+    ctx.arc(tx + Math.sin(tSec * 2 + idx) * 10, boxY + 180, 115, 0, Math.PI * 2);
+    ctx.fill();
+  });
+
+  const rawActors = Array.isArray(props.actors)
+    ? (props.actors as Array<Record<string, unknown>>)
+    : [
+        { species: "lion", action: "fight_left" },
+        { species: "lion_rival", action: "fight_right" },
+        { species: "cat", action: "record_phone" },
+        { species: "donkey", action: "laugh_point" },
+      ];
+
+  const fx = String(props.scene_fx || "brawl_dust");
+  if (fx === "brawl_dust") {
+    ctx.fillStyle = "rgba(254, 243, 199, 0.7)";
+    for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2 + tSec * 5;
+      ctx.beginPath();
+      ctx.arc(W / 2 + Math.cos(ang) * 55, boxY + boxH * 0.56 + Math.sin(ang) * 28, 42, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  const emojiMap: Record<string, string> = {
+    lion: "🦁",
+    lion_rival: "🦁",
+    cat: "🐱📱",
+    donkey: "🫏🤣",
+    monkey: "🐵📱",
+    elephant: "🐘📱",
+    fox: "🦊📱",
+  };
+
+  rawActors.forEach((ac, idx) => {
+    const sp = String(ac.species || "lion");
+    const act = String(ac.action || "talk");
+    const span = boxW - 220;
+    const baseX =
+      rawActors.length > 1 ? boxX + 110 + (idx / (rawActors.length - 1)) * span : W / 2;
+    const fightShift =
+      act === "fight_left"
+        ? Math.sin(tSec * 8) * 38
+        : act === "fight_right"
+        ? -Math.sin(tSec * 8) * 38
+        : 0;
+    const bounceY = -Math.abs(Math.sin(tSec * 7 + idx)) * 26;
+    const cy = boxY + boxH * (idx >= 2 && rawActors.length >= 4 ? 0.76 : 0.58) + bounceY;
+
+    // Cartoon Character Body Circle + Emoji Head
+    ctx.fillStyle = sp === "cat" ? "#FB923C" : sp === "donkey" ? "#94A3B8" : "#F59E0B";
+    ctx.beginPath();
+    ctx.arc(baseX + fightShift, cy + 40, 42, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = `86px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(emojiMap[sp] || "🐾", baseX + fightShift, cy - 16);
+  });
+
+  if (fx === "phone_rec_overlay") {
+    ctx.fillStyle = "rgba(220, 38, 38, 0.92)";
+    drawRoundedRect(ctx, boxX + 32, boxY + 28, 340, 52, 26);
+    ctx.fill();
+    ctx.fillStyle = "#FFFFFF";
+    ctx.font = `800 22px "JetBrains Mono", monospace`;
+    ctx.textAlign = "left";
+    ctx.fillText("● REC • CAT & DONKEY 4K", boxX + 52, boxY + 55);
+  } else if (fx === "viral_hearts_stream" || fx === "shock_sweat") {
+    ctx.fillStyle = "rgba(15, 23, 42, 0.88)";
+    drawRoundedRect(ctx, boxX + 32, boxY + 28, 360, 52, 26);
+    ctx.fill();
+    ctx.fillStyle = "#34D399";
+    ctx.font = `800 22px "JetBrains Mono", monospace`;
+    ctx.textAlign = "left";
+    ctx.fillText(`🔥 ${Math.floor(200 + progress * 2200)}K FOREST VIEWS`, boxX + 52, boxY + 55);
+  }
+
+  const callout = String(props.comic_callout || "💥 JUNGLE CARTOON!");
+  drawRoundedRect(ctx, W / 2 - 280, boxY + boxH - 96, 560, 66, 33);
+  ctx.fillStyle = "#FEF08A";
+  ctx.fill();
+  ctx.fillStyle = "#1E1B4B";
+  ctx.font = `900 25px "Space Grotesk", "Nirmala UI", sans-serif`;
+  ctx.textAlign = "center";
+  ctx.fillText(wrapLines(ctx, callout, 520, 1)[0], W / 2, boxY + boxH - 62);
+
+  ctx.restore();
+}
+
 function renderWordSyncedSubtitles(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -1444,6 +1569,8 @@ export default function StudioCanvasPlayer({
         scene.word_timestamps || [],
         scene.on_screen_headline
       );
+    } else if (engine === "cartoon_story") {
+      renderCartoonStoryPreview(ctx, W, H, isPortrait, props, progress, localMs);
     } else {
       renderDiagramFlow(ctx, W, H, isPortrait, props, progress);
     }

@@ -28,6 +28,7 @@ const SCENE_TEMPLATES: Array<{
   shortLabel: string;
   icon: string;
 }> = [
+  { id: "cartoon_story", label: "2D Cartoon Story", shortLabel: "STORY", icon: "pets" },
   { id: "character_explainer", label: "2D Talking Cartoon", shortLabel: "CARTOON", icon: "face" },
   { id: "diagram_flow", label: "Diagram Flow", shortLabel: "FLOW", icon: "account_tree" },
   { id: "kids_counting", label: "Kids Counting", shortLabel: "KIDS", icon: "child_care" },
@@ -979,6 +980,79 @@ export default function StoryboardStudioClient({
                 updateActiveSceneLocalAndScheduleSave((sc) => ({
                   ...sc,
                   animation_props: { ...sc.animation_props, takeaway_label: e.target.value },
+                }))
+              }
+              className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    if (type === "cartoon_story") {
+      return (
+        <div className="space-y-3">
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              Jungle / Cartoon Environment
+            </label>
+            <select
+              value={String(props.environment || "jungle_clearing")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, environment: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="jungle_clearing">🌴 Sunny Jungle Clearing</option>
+              <option value="jungle_bushes">🌿 Peeking Jungle Bushes (Camera View)</option>
+              <option value="treetop_signal">📡 Treetop Viral Upload Sky</option>
+              <option value="forest_crowd">🐾 Forest Crowd Watching Phones</option>
+              <option value="sunset_stage">🌅 Golden Sunset Finale Stage</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              Cartoon Scene Action Overlay FX
+            </label>
+            <select
+              value={String(props.scene_fx || "brawl_dust")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave(
+                  (sc) => ({
+                    ...sc,
+                    animation_props: { ...sc.animation_props, scene_fx: e.target.value },
+                  }),
+                  true
+                )
+              }
+              className="w-full px-2.5 py-2 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"
+            >
+              <option value="brawl_dust">💥 Brawl Dust Cloud &amp; POW! Burst</option>
+              <option value="phone_rec_overlay">🔴 4K Smartphone REC Viewfinder</option>
+              <option value="viral_upload_waves">📲 Viral Radio Upload Waves</option>
+              <option value="viral_hearts_stream">❤️ Viral Views Counter &amp; Laugh Stream</option>
+              <option value="shock_sweat">😱 Embarrassed Shock &amp; Meme Banner</option>
+            </select>
+          </div>
+
+          <div>
+            <label className="block font-mono text-[10px] text-[#A1A1AA] mb-1">
+              Comic Action Banner Text
+            </label>
+            <input
+              type="text"
+              value={String(props.comic_callout || "💥 JUNGLE ACTION!")}
+              onChange={(e) =>
+                updateActiveSceneLocalAndScheduleSave((sc) => ({
+                  ...sc,
+                  animation_props: { ...sc.animation_props, comic_callout: e.target.value },
                 }))
               }
               className="w-full px-2.5 py-1.5 rounded-lg bg-[#09090B] border border-[#27272A] text-xs text-white"

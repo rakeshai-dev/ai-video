@@ -160,7 +160,13 @@ async function tryElevenLabsSynthesis({
       throw new Error("ElevenLabs returned empty audio buffer");
     }
 
-    fs.writeFileSync(mp3FullPath, audioBytes);
+    const fd = fs.openSync(mp3FullPath, "w");
+    try {
+      fs.writeSync(fd, audioBytes);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
     // 128kbps = 16,000 bytes/sec fallback estimate if alignment is absent
     const estimatedMs = Math.max(2600, Math.round((audioBytes.length / 16000) * 1000));
     const aligned = buildWordsFromElevenLabsAlignment(

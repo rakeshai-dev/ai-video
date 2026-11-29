@@ -4,7 +4,8 @@ export type SceneType =
   | "split_comparison"
   | "stat_counter"
   | "illustrated_motion"
-  | "character_explainer";
+  | "character_explainer"
+  | "cartoon_story";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -115,13 +116,52 @@ export interface CharacterExplainerProps {
   steps: ExplainerBoardStep[];
 }
 
+// Template 7: Dynamic Multi-Character 2D Cartoon Story Stage
+export type CartoonSpecies =
+  | "lion"
+  | "lion_rival"
+  | "cat"
+  | "donkey"
+  | "monkey"
+  | "elephant"
+  | "fox";
+
+export type CartoonAction =
+  | "fight_left"
+  | "fight_right"
+  | "record_phone"
+  | "laugh_point"
+  | "upload_viral"
+  | "watch_phone"
+  | "embarrassed"
+  | "celebrate"
+  | "talk";
+
+export interface CartoonActorSpec {
+  species: CartoonSpecies;
+  action: CartoonAction;
+  position: "left" | "center_left" | "center" | "center_right" | "right" | "foreground_left" | "foreground_right";
+  scale?: number;
+  flip_x?: boolean;
+  label?: string;
+}
+
+export interface CartoonStoryProps {
+  environment: "jungle_clearing" | "jungle_bushes" | "treetop_signal" | "forest_crowd" | "sunset_stage";
+  scene_fx?: "brawl_dust" | "phone_rec_overlay" | "viral_upload_waves" | "viral_hearts_stream" | "shock_sweat" | "confetti";
+  story_badge?: string;
+  comic_callout?: string;
+  actors: CartoonActorSpec[];
+}
+
 export type AnyAnimationProps =
   | KidsCountingProps
   | DiagramFlowProps
   | SplitComparisonProps
   | StatCounterProps
   | IllustratedMotionProps
-  | CharacterExplainerProps;
+  | CharacterExplainerProps
+  | CartoonStoryProps;
 
 export interface SceneData {
   scene_id: string;

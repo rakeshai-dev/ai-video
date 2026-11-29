@@ -7,7 +7,8 @@ export type SceneType =
   | "split_comparison"
   | "stat_counter"
   | "illustrated_motion"
-  | "character_explainer";
+  | "character_explainer"
+  | "cartoon_story";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -140,6 +141,18 @@ export function buildDefaultAnimationProps(
           { badge: "POINT 01", title: "1. Core Concept", detail: headline.slice(0, 42), icon: "💡", accent_hex: "#F59E0B" },
           { badge: "POINT 02", title: "2. Live Mechanism", detail: "Step-by-step animated breakdown", icon: "⚡", accent_hex: "#10B981" },
           { badge: "POINT 03", title: "3. Smart Takeaway", detail: "High-retention real-world result", icon: "🚀", accent_hex: "#6366F1" },
+        ],
+      };
+    case "cartoon_story":
+      return {
+        environment: "jungle_clearing",
+        scene_fx: "brawl_dust",
+        comic_callout: "💥 JUNGLE ACTION!",
+        actors: [
+          { species: "lion", action: "fight_left", position: "center_left" },
+          { species: "lion_rival", action: "fight_right", position: "center_right", flip_x: true },
+          { species: "cat", action: "record_phone", position: "foreground_left" },
+          { species: "donkey", action: "laugh_point", position: "foreground_right", flip_x: true },
         ],
       };
     case "diagram_flow":

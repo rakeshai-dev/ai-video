@@ -176,6 +176,18 @@ func BuildDefaultAnimationProps(sceneType, headline, topicTitle string, sceneIdx
 				{"badge": "POINT 03", "title": "3. Key Takeaway", "detail": "Smart real-world result", "icon": "🚀", "accent_hex": "#6366F1"},
 			},
 		}
+	case "cartoon_story":
+		return map[string]any{
+			"environment":   "jungle_clearing",
+			"scene_fx":      "brawl_dust",
+			"comic_callout": "💥 JUNGLE ACTION!",
+			"actors": []map[string]any{
+				{"species": "lion", "action": "fight_left", "position": "center_left"},
+				{"species": "lion_rival", "action": "fight_right", "position": "center_right", "flip_x": true},
+				{"species": "cat", "action": "record_phone", "position": "foreground_left"},
+				{"species": "donkey", "action": "laugh_point", "position": "foreground_right", "flip_x": true},
+			},
+		}
 	default:
 		return map[string]any{
 			"flow_direction": "auto",
@@ -362,19 +374,340 @@ func (s *Server) listUserProjects(userID string) []VideoProjectSummary {
 
 var reSentenceSplit = regexp.MustCompile(`[.!?]+\s+|\n+`)
 
-func (s *Server) generateStoryboardScenes(title, topicPrompt, hookLine, mode, customScript string, durationSec int, primaryTemplate string, voiceSpeed float64) ([]SceneData, string) {
+func extractStoryCast(prompt string) (fighterA, fighterB, camA, camB string) {
+	lower := strings.ToLower(prompt)
+	var mentioned []string
+	catalog := []struct {
+		species string
+		keys    []string
+	}{
+		{"lion", []string{"lion", "lions", "sher", "शेर"}},
+		{"cat", []string{"cat", "cats", "billi", "बिल्ली"}},
+		{"donkey", []string{"donkey", "donkeys", "gadha", "गधा", "गधे"}},
+		{"monkey", []string{"monkey", "monkeys", "bandar", "बंदर"}},
+		{"elephant", []string{"elephant", "hathi", "हाथी"}},
+		{"fox", []string{"fox", "lomdi", "लोमड़ी"}},
+	}
+	for _, item := range catalog {
+		for _, k := range item.keys {
+			if strings.Contains(lower, k) {
+				mentioned = append(mentioned, item.species)
+				break
+			}
+		}
+	}
+
+	hasTwoLions := strings.Contains(lower, "two lion") || strings.Contains(lower, "2 lion") || strings.Contains(lower, "lions") || strings.Contains(lower, "दो शेर") || strings.Contains(lower, "शेरों")
+	fighterA = "lion"
+	fighterB = "lion_rival"
+	camA = "cat"
+	camB = "donkey"
+
+	if !hasTwoLions && len(mentioned) >= 2 {
+		fighterA = mentioned[0]
+		if mentioned[0] == "lion" && len(mentioned) >= 3 {
+			fighterB = "lion_rival"
+			camA = mentioned[1]
+			camB = mentioned[2]
+		} else if len(mentioned) >= 4 {
+			fighterB = mentioned[1]
+			camA = mentioned[2]
+			camB = mentioned[3]
+		}
+	} else {
+		nonLions := []string{}
+		for _, sp := range mentioned {
+			if sp != "lion" {
+				nonLions = append(nonLions, sp)
+			}
+		}
+		if len(nonLions) >= 1 {
+			camA = nonLions[0]
+		}
+		if len(nonLions) >= 2 {
+			camB = nonLions[1]
+		}
+	}
+	return
+}
+
+func speciesHindiName(sp string) string {
+	switch sp {
+	case "lion", "lion_rival":
+		return "शेर"
+	case "cat":
+		return "बिल्ली"
+	case "donkey":
+		return "गधा"
+	case "monkey":
+		return "बंदर"
+	case "elephant":
+		return "हाथी"
+	case "fox":
+		return "लोमड़ी"
+	default:
+		return "शेर"
+	}
+}
+
+func speciesEnglishName(sp string) string {
+	switch sp {
+	case "lion", "lion_rival":
+		return "Lion"
+	case "cat":
+		return "Cat"
+	case "donkey":
+		return "Donkey"
+	case "monkey":
+		return "Monkey"
+	case "elephant":
+		return "Elephant"
+	case "fox":
+		return "Fox"
+	default:
+		return "Lion"
+	}
+}
+
+func buildDynamicCartoonStoryScenes(title, topicPrompt, hookLine, language string, durationSec int, voiceSpeed float64) []SceneData {
+	fighterA, fighterB, camA, camB := extractStoryCast(topicPrompt + " " + title)
+	isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topicPrompt) || containsDevanagari(title) || strings.Contains(strings.ToLower(topicPrompt), "hindi")
+
+	type storyBeat struct {
+		head  string
+		narr  string
+		props map[string]any
+	}
+
+	var beats []storyBeat
+	if isHindi {
+		cA := speciesHindiName(camA)
+		cB := speciesHindiName(camB)
+		fA := speciesHindiName(fighterA)
+		beats = []storyBeat{
+			{
+				head: fmt.Sprintf("जंगल में दो %s की भयंकर लड़ाई! 🦁💥", fA),
+				narr: fmt.Sprintf("एक दिन घने जंगल के बीचों-बीच दो ताकतवर %s आपस में भिड़ गए! दोनों दहाड़ मार-मार कर ऐसे लड़ रहे थे कि पूरा जंगल हिल उठा!", fA),
+				props: map[string]any{
+					"environment":   "jungle_clearing",
+					"scene_fx":      "brawl_dust",
+					"comic_callout": "💥 ढिशूम! जंगल में महा-मुकाबला!",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "fight_left", "position": "center_left"},
+						{"species": fighterB, "action": "fight_right", "position": "center_right", "flip_x": true},
+						{"species": camA, "action": "talk", "position": "foreground_left", "scale": 0.84},
+						{"species": camB, "action": "laugh_point", "position": "foreground_right", "flip_x": true, "scale": 0.84},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("चालाक %s और %s ने निकाला कैमरा! 📱😂", cA, cB),
+				narr: fmt.Sprintf("झाड़ियों के पीछे छुपी चालाक %s ने तुरंत अपना स्मार्टफोन निकाला, और पास खड़ा %s हँस-हँस कर पूरी लड़ाई का वीडियो रिकॉर्ड करने लगा!", cA, cB),
+				props: map[string]any{
+					"environment":   "jungle_bushes",
+					"scene_fx":      "phone_rec_overlay",
+					"comic_callout": fmt.Sprintf("🔴 REC • %s और %s का खुफिया कैमरा!", cA, cB),
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "fight_left", "position": "center_left", "scale": 0.9},
+						{"species": fighterB, "action": "fight_right", "position": "center_right", "flip_x": true, "scale": 0.9},
+						{"species": camA, "action": "record_phone", "position": "foreground_left", "scale": 1.05},
+						{"species": camB, "action": "laugh_point", "position": "foreground_right", "flip_x": true, "scale": 1.05},
+					},
+				},
+			},
+			{
+				head: "जंगल-ग्राम पर वीडियो अपलोड! 📲🚀",
+				narr: fmt.Sprintf("लड़ाई खत्म भी नहीं हुई थी कि नटखट %s और %s ने दनादन बटन दबाया और ये मज़ेदार वीडियो पूरे जंगल के नेटवर्क पर फैला दिया!", cA, cB),
+				props: map[string]any{
+					"environment":   "treetop_signal",
+					"scene_fx":      "viral_upload_waves",
+					"comic_callout": "📲 JUNGLE-GRAM पर सुपरफास्ट अपलोड!",
+					"actors": []map[string]any{
+						{"species": camA, "action": "upload_viral", "position": "center_left", "scale": 1.12},
+						{"species": camB, "action": "celebrate", "position": "center_right", "flip_x": true, "scale": 1.12},
+					},
+				},
+			},
+			{
+				head: "पूरे जंगल में फैल गया वायरल वीडियो! 🔥🤣",
+				narr: "बस फिर क्या था! पेड़ पर बैठे बंदर, नदी किनारे हाथी, लोमड़ी और सारे जानवर अपने-अपने फोन पर लड़ाई देखकर लोट-पोट होकर हँसने लगे!",
+				props: map[string]any{
+					"environment":   "forest_crowd",
+					"scene_fx":      "viral_hearts_stream",
+					"comic_callout": "😂 बंदर, हाथी और पूरा जंगल लोट-पोट!",
+					"actors": []map[string]any{
+						{"species": "monkey", "action": "watch_phone", "position": "left", "scale": 0.98},
+						{"species": "elephant", "action": "watch_phone", "position": "center_left", "scale": 1.04},
+						{"species": "fox", "action": "watch_phone", "position": "center_right", "flip_x": true, "scale": 0.98},
+						{"species": camB, "action": "laugh_point", "position": "right", "flip_x": true, "scale": 0.98},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("दोनों %s ने देखा अपना वायरल मीम! 😱🩹", fA),
+				narr: fmt.Sprintf("जब पट्टी बाँधे दोनों %s ने फोन पर अपने ही तमाशे के बीस लाख व्यूज़ देखे, तो शर्म के मारे दोनों के पसीने छूट गए!", fA),
+				props: map[string]any{
+					"environment":   "jungle_clearing",
+					"scene_fx":      "shock_sweat",
+					"comic_callout": "😱 अरे बाप रे! हम तो पूरे जंगल में वायरल हो गए!",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "embarrassed", "position": "center_left", "scale": 1.1},
+						{"species": fighterB, "action": "embarrassed", "position": "center_right", "flip_x": true, "scale": 1.1},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("%s और %s बने जंगल के स्टार रिपोर्टर! 👑🎬", cA, cB),
+				narr: fmt.Sprintf("उधर %s और %s रातों-रात जंगल के सुपरस्टार रिपोर्टर बन गए! कहानी मज़ेदार लगी तो अभी लाइक ठोको और अगली कार्टून कहानी के लिए फॉलो करो!", cA, cB),
+				props: map[string]any{
+					"environment":   "sunset_stage",
+					"scene_fx":      "viral_hearts_stream",
+					"comic_callout": "👑 जंगल के नंबर-1 वायरल रिपोर्टर! 🔥",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "embarrassed", "position": "left", "scale": 0.88},
+						{"species": camA, "action": "record_phone", "position": "center_left", "scale": 1.1},
+						{"species": camB, "action": "celebrate", "position": "center_right", "flip_x": true, "scale": 1.1},
+						{"species": fighterB, "action": "embarrassed", "position": "right", "flip_x": true, "scale": 0.88},
+					},
+				},
+			},
+		}
+	} else {
+		cA := speciesEnglishName(camA)
+		cB := speciesEnglishName(camB)
+		fA := speciesEnglishName(fighterA)
+		beats = []storyBeat{
+			{
+				head: fmt.Sprintf("Two Fierce %ss Clash in the Forest! 🦁💥", fA),
+				narr: fmt.Sprintf("Deep inside the sunny jungle clearing, two mighty %ss started roaring and wrestling in a giant cloud of dust over who owned the royal rock!", strings.ToLower(fA)),
+				props: map[string]any{
+					"environment":   "jungle_clearing",
+					"scene_fx":      "brawl_dust",
+					"comic_callout": "💥 HUGE JUNGLE SHOWDOWN!",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "fight_left", "position": "center_left"},
+						{"species": fighterB, "action": "fight_right", "position": "center_right", "flip_x": true},
+						{"species": camA, "action": "talk", "position": "foreground_left", "scale": 0.84},
+						{"species": camB, "action": "laugh_point", "position": "foreground_right", "flip_x": true, "scale": 0.84},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("Sneaky %s & %s Hit Record! 📱😂", cA, cB),
+				narr: fmt.Sprintf("Hiding right behind the bushes, a clever %s pulled out a smartphone and zoomed in while a hilarious %s pointed and laughed uncontrollably!", strings.ToLower(cA), strings.ToLower(cB)),
+				props: map[string]any{
+					"environment":   "jungle_bushes",
+					"scene_fx":      "phone_rec_overlay",
+					"comic_callout": fmt.Sprintf("🔴 REC • %s & %s Secret Camera!", cA, cB),
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "fight_left", "position": "center_left", "scale": 0.9},
+						{"species": fighterB, "action": "fight_right", "position": "center_right", "flip_x": true, "scale": 0.9},
+						{"species": camA, "action": "record_phone", "position": "foreground_left", "scale": 1.05},
+						{"species": camB, "action": "laugh_point", "position": "foreground_right", "flip_x": true, "scale": 1.05},
+					},
+				},
+			},
+			{
+				head: "Uploaded Straight to Jungle-Gram! 📲🚀",
+				narr: fmt.Sprintf("Before the dust even settled, the %s tapped upload and blasted the funny fight video straight across the entire forest network!", strings.ToLower(cA)),
+				props: map[string]any{
+					"environment":   "treetop_signal",
+					"scene_fx":      "viral_upload_waves",
+					"comic_callout": "📲 BLASTING VIRAL ACROSS THE FOREST!",
+					"actors": []map[string]any{
+						{"species": camA, "action": "upload_viral", "position": "center_left", "scale": 1.12},
+						{"species": camB, "action": "celebrate", "position": "center_right", "flip_x": true, "scale": 1.12},
+					},
+				},
+			},
+			{
+				head: "The Whole Forest Laughs Together! 🔥🤣",
+				narr: "Within minutes, monkeys in the trees, elephants by the river, and clever foxes were all glued to their glowing phones laughing nonstop!",
+				props: map[string]any{
+					"environment":   "forest_crowd",
+					"scene_fx":      "viral_hearts_stream",
+					"comic_callout": "😂 2.5 MILLION FOREST VIEWS!",
+					"actors": []map[string]any{
+						{"species": "monkey", "action": "watch_phone", "position": "left", "scale": 0.98},
+						{"species": "elephant", "action": "watch_phone", "position": "center_left", "scale": 1.04},
+						{"species": "fox", "action": "watch_phone", "position": "center_right", "flip_x": true, "scale": 0.98},
+						{"species": camB, "action": "laugh_point", "position": "right", "flip_x": true, "scale": 0.98},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("Both %ss Discover They Went Viral! 😱🩹", fA),
+				narr: fmt.Sprintf("Covered in cartoon bandages, both %ss spotted their silly brawl trending at number one and turned bright red with embarrassment!", strings.ToLower(fA)),
+				props: map[string]any{
+					"environment":   "jungle_clearing",
+					"scene_fx":      "shock_sweat",
+					"comic_callout": "😱 OH NO! WE ARE MEME #1!",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "embarrassed", "position": "center_left", "scale": 1.1},
+						{"species": fighterB, "action": "embarrassed", "position": "center_right", "flip_x": true, "scale": 1.1},
+					},
+				},
+			},
+			{
+				head: fmt.Sprintf("%s & %s Become Forest Legends! 👑🎬", cA, cB),
+				narr: fmt.Sprintf("Meanwhile, the %s and %s became the most famous reporters in the whole jungle! Smash like and follow for the next animated story!", strings.ToLower(cA), strings.ToLower(cB)),
+				props: map[string]any{
+					"environment":   "sunset_stage",
+					"scene_fx":      "viral_hearts_stream",
+					"comic_callout": "👑 JUNGLE MEDIA LEGENDS! 🔥",
+					"actors": []map[string]any{
+						{"species": fighterA, "action": "embarrassed", "position": "left", "scale": 0.88},
+						{"species": camA, "action": "record_phone", "position": "center_left", "scale": 1.1},
+						{"species": camB, "action": "celebrate", "position": "center_right", "flip_x": true, "scale": 1.1},
+						{"species": fighterB, "action": "embarrassed", "position": "right", "flip_x": true, "scale": 0.88},
+					},
+				},
+			},
+		}
+	}
+
+	out := make([]SceneData, 0, len(beats))
+	for i, b := range beats {
+		wc := len(strings.Fields(b.narr))
+		// Target ~6.6s–7.2s per scene so 6 scenes = ~40 seconds!
+		durMs := int(math.Min(9500, math.Max(6200, math.Round((float64(wc)*300.0)/voiceSpeed+800.0))))
+		scHex, _ := security.RandomHex(4)
+		out = append(out, SceneData{
+			SceneID:          "sc_" + scHex,
+			OrderIndex:       i + 1,
+			SceneType:        "cartoon_story",
+			OnScreenHeadline: b.head,
+			NarrationText:    b.narr,
+			VisualPrompt:     fmt.Sprintf("%s — %s", title, b.head),
+			AnimationProps:   b.props,
+			WordTimestamps:   GenerateEstimatedWordTimestamps(b.narr, durMs),
+			DurationMs:       durMs,
+		})
+	}
+	return out
+}
+
+func (s *Server) generateStoryboardScenes(userID, title, topicPrompt, hookLine, mode, customScript, language string, durationSec int, primaryTemplate string, voiceSpeed float64) ([]SceneData, string) {
 	if voiceSpeed <= 0 {
 		voiceSpeed = 1.0
 	}
+
+	// Dedicated Multi-Character 2D Cartoon Story Arc Director (~40s / 6 scenes)
+	if primaryTemplate == "cartoon_story" && mode != "custom_script" {
+		return buildDynamicCartoonStoryScenes(title, topicPrompt, hookLine, language, durationSec, voiceSpeed), "animora-cartoon-story-director"
+	}
+
 	targetCount := 8
 	if durationSec <= 30 {
 		targetCount = 5
+	} else if durationSec == 40 {
+		targetCount = 6
 	} else if durationSec >= 90 {
 		targetCount = 12
 	}
 
 	if mode != "custom_script" {
-		if llmScenes, llmProvider := s.tryLLMStoryboard(title, topicPrompt, hookLine, primaryTemplate, targetCount, voiceSpeed); len(llmScenes) >= 3 {
+		if llmScenes, llmProvider := s.tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate, targetCount, voiceSpeed); len(llmScenes) >= 3 {
 			return llmScenes, llmProvider
 		}
 	}
@@ -382,6 +715,10 @@ func (s *Server) generateStoryboardScenes(title, topicPrompt, hookLine, mode, cu
 	templatesCycle := []string{primaryTemplate, "diagram_flow", "split_comparison", "stat_counter", "illustrated_motion"}
 	if primaryTemplate == "kids_counting" {
 		templatesCycle = []string{"kids_counting", "illustrated_motion", "kids_counting", "diagram_flow", "kids_counting"}
+	} else if primaryTemplate == "character_explainer" {
+		templatesCycle = []string{"character_explainer"}
+	} else if primaryTemplate == "cartoon_story" {
+		templatesCycle = []string{"cartoon_story"}
 	}
 
 	var rawChunks []string
@@ -512,6 +849,7 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		HookLine        string  `json:"hookLine"`
 		Mode            string  `json:"mode"`
 		CustomScript    string  `json:"customScript"`
+		Language        string  `json:"language"`
 		AspectRatio     string  `json:"aspectRatio"`
 		DurationSec     int     `json:"durationSec"`
 		PrimaryTemplate string  `json:"primaryTemplate"`
@@ -527,11 +865,11 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 
 	title := strings.TrimSpace(body.Title)
 	topicPrompt := strings.TrimSpace(body.TopicPrompt)
-	if len(title) < 3 || len(title) > 140 {
+	if len([]rune(title)) < 3 || len([]rune(title)) > 160 {
 		writeError(w, http.StatusBadRequest, "Please enter a video title (at least 3 characters).")
 		return
 	}
-	if len(topicPrompt) < 3 || len(topicPrompt) > 4000 {
+	if len([]rune(topicPrompt)) < 3 || len([]rune(topicPrompt)) > 4000 {
 		writeError(w, http.StatusBadRequest, "Please describe your video topic or script.")
 		return
 	}
@@ -544,7 +882,7 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Invalid mode.")
 		return
 	}
-	if mode == "custom_script" && len(strings.TrimSpace(body.CustomScript)) < 15 {
+	if mode == "custom_script" && len([]rune(strings.TrimSpace(body.CustomScript))) < 15 {
 		writeError(w, http.StatusBadRequest, "Please paste at least 15 characters of custom script or lecture notes.")
 		return
 	}
@@ -560,10 +898,10 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 
 	dur := body.DurationSec
 	if dur == 0 {
-		dur = 60
+		dur = 40
 	}
-	if dur != 30 && dur != 60 && dur != 90 {
-		writeError(w, http.StatusBadRequest, "Duration must be 30, 60, or 90.")
+	if dur != 30 && dur != 40 && dur != 60 && dur != 90 {
+		writeError(w, http.StatusBadRequest, "Duration must be 30, 40, 60, or 90.")
 		return
 	}
 
@@ -633,7 +971,11 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		fallbackApplied = true
 	}
 
-	scenes, providerUsed := s.generateStoryboardScenes(title, topicPrompt, body.HookLine, mode, body.CustomScript, dur, tpl, speed)
+	lang := body.Language
+	if lang == "" && (strings.HasPrefix(effectiveVoiceID, "hi-") || containsDevanagari(topicPrompt) || containsDevanagari(title)) {
+		lang = "hi"
+	}
+	scenes, providerUsed := s.generateStoryboardScenes(u.ID, title, topicPrompt, body.HookLine, mode, body.CustomScript, lang, dur, tpl, speed)
 	scenesBytes, _ := json.Marshal(scenes)
 
 	pHex, _ := security.RandomHex(6)
@@ -992,7 +1334,7 @@ func (s *Server) HandleUpdateScene(w http.ResponseWriter, r *http.Request) {
 	nextHead := cur.OnScreenHeadline
 	if patch.OnScreenHeadline != nil {
 		h := strings.TrimSpace(*patch.OnScreenHeadline)
-		if h == "" || len(h) > 95 {
+		if h == "" || len([]rune(h)) > 110 {
 			writeError(w, http.StatusBadRequest, "Headline cannot be empty.")
 			return
 		}

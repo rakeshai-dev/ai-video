@@ -9,6 +9,7 @@ import {
   useVideoConfig,
 } from "remotion";
 import { SubtitleOverlay } from "../subtitles/SubtitleOverlay";
+import { CartoonStoryScene } from "../templates/CartoonStoryScene";
 import { CharacterExplainerScene } from "../templates/CharacterExplainerScene";
 import { DiagramFlowScene } from "../templates/DiagramFlowScene";
 import { IllustratedMotionScene } from "../templates/IllustratedMotionScene";
@@ -17,6 +18,7 @@ import { SplitComparisonScene } from "../templates/SplitComparisonScene";
 import { StatCounterScene } from "../templates/StatCounterScene";
 import {
   AnimoraProjectPayload,
+  CartoonStoryProps,
   CharacterExplainerProps,
   DiagramFlowProps,
   IllustratedMotionProps,
@@ -187,6 +189,17 @@ const SingleSceneView: React.FC<{
         {scene.scene_type === "character_explainer" && (
           <CharacterExplainerScene
             props={scene.animation_props as CharacterExplainerProps}
+            wordTimestamps={scene.word_timestamps}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "cartoon_story" && (
+          <CartoonStoryScene
+            props={scene.animation_props as CartoonStoryProps}
             wordTimestamps={scene.word_timestamps}
             headline={scene.on_screen_headline}
             durationMs={scene.duration_ms}

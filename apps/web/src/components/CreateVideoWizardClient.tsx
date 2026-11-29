@@ -27,6 +27,12 @@ const INSPIRATION_PRESETS: Array<{
   template: SceneType;
 }> = [
   {
+    emoji: "🦁",
+    label: "Lions, Cat & Donkey Story",
+    prompt: "Two lions are fighting each other and a cat and a donkey are recording this video, then they spread this video in the whole forest",
+    template: "cartoon_story",
+  },
+  {
     emoji: "⚡",
     label: "Solar & Batteries",
     prompt: "Explain how silicon solar panels turn sunlight photons into home AC electricity",
@@ -44,12 +50,6 @@ const INSPIRATION_PRESETS: Array<{
     prompt: "3 Myths vs. Real Facts about how lithium-ion EV batteries age in winter",
     template: "split_comparison",
   },
-  {
-    emoji: "💻",
-    label: "Computer Science 101",
-    prompt: "How typing a URL loads a website across undersea fiber cables in 200 milliseconds",
-    template: "diagram_flow",
-  },
 ];
 
 const ANIMATION_ENGINES: Array<{
@@ -57,6 +57,7 @@ const ANIMATION_ENGINES: Array<{
   label: string;
   icon: string;
 }> = [
+  { id: "cartoon_story", label: "2D Cartoon Story (Multi-Animal Stage)", icon: "pets" },
   { id: "character_explainer", label: "2D Talking Cartoon Host & Board", icon: "face" },
   { id: "diagram_flow", label: "Technical Flowchart & Diagrams", icon: "account_tree" },
   { id: "kids_counting", label: "Kids Learning A-Z & Counting", icon: "child_care" },
@@ -66,23 +67,23 @@ const ANIMATION_ENGINES: Array<{
 ];
 
 const DURATION_OPTIONS: Array<{
-  sec: 30 | 60 | 90;
+  sec: 30 | 40 | 60 | 90;
   credits: number;
   wordsLabel: string;
   scenesLabel: string;
   scenesTarget: number;
   popular?: boolean;
 }> = [
-  { sec: 30, credits: 1, wordsLabel: "~70 Words", scenesLabel: "5–6 Scenes", scenesTarget: 5 },
+  { sec: 30, credits: 1, wordsLabel: "~70 Words", scenesLabel: "5 Scenes", scenesTarget: 5 },
+  { sec: 40, credits: 1, wordsLabel: "~95 Words", scenesLabel: "6 Scenes", scenesTarget: 6, popular: true },
   {
     sec: 60,
     credits: 2,
     wordsLabel: "~145 Words",
-    scenesLabel: "8–10 Scenes",
+    scenesLabel: "8 Scenes",
     scenesTarget: 8,
-    popular: true,
   },
-  { sec: 90, credits: 3, wordsLabel: "~220 Words", scenesLabel: "12–15 Scenes", scenesTarget: 12 },
+  { sec: 90, credits: 3, wordsLabel: "~220 Words", scenesLabel: "12 Scenes", scenesTarget: 12 },
 ];
 
 export default function CreateVideoWizardClient({
@@ -118,9 +119,10 @@ export default function CreateVideoWizardClient({
   );
 
   // Format, Engine & Voice State
-  const [durationSec, setDurationSec] = useState<30 | 60 | 90>(
-    initialIdeas[0]?.recommendedDurationSec || 60
+  const [durationSec, setDurationSec] = useState<30 | 40 | 60 | 90>(
+    initialIdeas[0]?.recommendedDurationSec || 40
   );
+  const [storyLanguage, setStoryLanguage] = useState<"en" | "hi">("en");
   const [aspectRatio, setAspectRatio] = useState<"9:16" | "16:9">("9:16");
   const [primaryTemplate, setPrimaryTemplate] = useState<SceneType>(initialTemplate);
   const [voiceEngine, setVoiceEngine] = useState<"edge_tts" | "elevenlabs">(
@@ -232,10 +234,14 @@ export default function CreateVideoWizardClient({
     }
   };
 
-  const runBrainstorm = async (overrideTopic?: string, overrideTemplate?: SceneType) => {
+  const runBrainstorm = async (
+    overrideTopic?: string,
+    overrideTemplate?: SceneType,
+    overrideLanguage?: "en" | "hi"
+  ) => {
     const promptToUse = (overrideTopic ?? topicPrompt).trim();
     if (promptToUse.length < 2) {
-      setErrorBanner("Please enter at least 2 characters for your educational topic or niche.");
+      setErrorBanner("Please enter at least 2 characters for your educational topic or story.");
       return;
     }
 
@@ -253,6 +259,7 @@ export default function CreateVideoWizardClient({
           primaryTemplate: overrideTemplate ?? primaryTemplate,
           durationSec,
           variationSeed: nextSeed,
+          language: overrideLanguage ?? storyLanguage,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -310,6 +317,7 @@ export default function CreateVideoWizardClient({
           voiceEngine,
           voiceId,
           voiceSpeed,
+          language: storyLanguage,
         }),
       });
 
@@ -335,6 +343,10 @@ export default function CreateVideoWizardClient({
 
   const templateLabel = (tpl: SceneType) => {
     switch (tpl) {
+      case "cartoon_story":
+        return "2D Multi-Animal Cartoon Story";
+      case "character_explainer":
+        return "2D Talking Cartoon Host & Board";
       case "kids_counting":
         return "Kids Counting & Alphabet Bounce";
       case "split_comparison":
@@ -742,7 +754,7 @@ export default function CreateVideoWizardClient({
                 </span>
               </div>
 
-              <div className="grid grid-cols-3 gap-2.5">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                 {DURATION_OPTIONS.map((opt) => {
                   const active = durationSec === opt.sec;
                   return (
@@ -780,6 +792,50 @@ export default function CreateVideoWizardClient({
                     </button>
                   );
                 })}
+              </div>
+
+              {/* Narration Script Language Selector (English vs Hindi) */}
+              <div className="pt-1">
+                <div className="text-[10px] font-mono text-[#A1A1AA] mb-1.5 uppercase">
+                  Script &amp; Audio Language
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoryLanguage("en");
+                      if (mode === "brainstorm" && topicPrompt.trim().length >= 2) {
+                        void runBrainstorm(topicPrompt, primaryTemplate, "en");
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                      storyLanguage === "en"
+                        ? "bg-[#FF4F28]/15 border-[#FF4F28] text-white"
+                        : "bg-[#09090B] border-[#27272A] text-[#A1A1AA]"
+                    }`}
+                  >
+                    🇺🇸 English Story / Explainer
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStoryLanguage("hi");
+                      if (voiceEngine === "edge_tts" && !voiceId.startsWith("hi-")) {
+                        setVoiceId("hi-IN-MadhurNeural");
+                      }
+                      if (mode === "brainstorm" && topicPrompt.trim().length >= 2) {
+                        void runBrainstorm(topicPrompt, primaryTemplate, "hi");
+                      }
+                    }}
+                    className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all ${
+                      storyLanguage === "hi"
+                        ? "bg-[#FF4F28]/15 border-[#FF4F28] text-white"
+                        : "bg-[#09090B] border-[#27272A] text-[#A1A1AA]"
+                    }`}
+                  >
+                    🇮🇳 Hindi (हिंदी कार्टून / कहानी)
+                  </button>
+                </div>
               </div>
 
               <div className="p-2.5 rounded-xl bg-[#09090B] border border-[#27272A] flex items-center gap-2 text-[10px] font-mono text-[#9BFFCE]">

@@ -11,7 +11,7 @@ export interface BrainstormIdea {
   hookLine: string;
   visualConcept: string;
   recommendedTemplate: SceneType;
-  recommendedDurationSec: 30 | 60 | 90;
+  recommendedDurationSec: 30 | 40 | 60 | 90;
   recommendedVoiceId: string;
 }
 

@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -13,6 +14,8 @@ import (
 	"time"
 
 	"github.com/rakeshai-dev/ai-video/apps/api/internal/config"
+	"github.com/rakeshai-dev/ai-video/apps/api/internal/middleware"
+	"github.com/rakeshai-dev/ai-video/apps/api/internal/security"
 )
 
 type VoicePersona struct {
@@ -216,18 +219,44 @@ func (s *Server) HandleVoiceAudition(w http.ResponseWriter, r *http.Request) {
 
 func isValidTemplate(t string) bool {
 	switch t {
-	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion", "character_explainer":
+	case "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion", "character_explainer", "cartoon_story":
 		return true
 	}
 	return false
 }
 
+func (s *Server) resolveAIKeys(userID string) (geminiKey, groqKey string) {
+	geminiKey = s.Cfg.GeminiAPIKey
+	groqKey = s.Cfg.GroqAPIKey
+	if userID == "" {
+		return
+	}
+	var enc sql.NullString
+	if s.DB.QueryRow("SELECT byok_gemini_encrypted FROM user_account_vault WHERE user_id = ?", userID).Scan(&enc) == nil && enc.Valid && enc.String != "" {
+		if dec, err := security.DecryptAESGCM(enc.String, s.Cfg.VaultEncryptionSecret); err == nil && config.IsRealAPIKey(dec) {
+			trimmed := strings.TrimSpace(dec)
+			if strings.HasPrefix(trimmed, "gsk_") {
+				groqKey = trimmed
+			} else {
+				geminiKey = trimmed
+			}
+		}
+	}
+	return
+}
+
 func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
+	u := middleware.UserFromContext(r.Context())
+	userID := ""
+	if u != nil {
+		userID = u.ID
+	}
 	var body struct {
 		Topic           string `json:"topic"`
 		PrimaryTemplate string `json:"primaryTemplate"`
 		DurationSec     int    `json:"durationSec"`
 		VariationSeed   int    `json:"variationSeed"`
+		Language        string `json:"language"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid brainstorm prompt.")
@@ -235,8 +264,8 @@ func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
 	}
 
 	topic := strings.TrimSpace(body.Topic)
-	if len(topic) < 2 || len(topic) > 400 {
-		writeError(w, http.StatusBadRequest, "Please enter a topic, niche, or question (at least 2 characters).")
+	if len([]rune(topic)) < 2 || len([]rune(topic)) > 800 {
+		writeError(w, http.StatusBadRequest, "Please enter a topic, niche, or story prompt (at least 2 characters).")
 		return
 	}
 
@@ -250,14 +279,14 @@ func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
 
 	dur := body.DurationSec
 	if dur == 0 {
-		dur = 60
+		dur = 40
 	}
-	if dur != 30 && dur != 60 && dur != 90 {
-		writeError(w, http.StatusBadRequest, "Duration must be 30, 60, or 90 seconds.")
+	if dur != 30 && dur != 40 && dur != 60 && dur != 90 {
+		writeError(w, http.StatusBadRequest, "Duration must be 30, 40, 60, or 90 seconds.")
 		return
 	}
 
-	ideas, provider := s.generateBrainstormIdeas(topic, tpl, dur, body.VariationSeed)
+	ideas, provider := s.generateBrainstormIdeas(userID, topic, tpl, dur, body.VariationSeed, body.Language)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":       "ok",
 		"providerUsed": provider,
@@ -265,17 +294,84 @@ func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) generateBrainstormIdeas(topic, primaryTemplate string, durationSec, seed int) ([]BrainstormIdea, string) {
-	// Tier 1: Gemini 2.5 Flash if real API key is configured
-	if config.IsRealAPIKey(s.Cfg.GeminiAPIKey) {
-		if ideas, err := callGeminiBrainstorm(s.Cfg.GeminiAPIKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
+func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, durationSec, seed int, language string) ([]BrainstormIdea, string) {
+	geminiKey, groqKey := s.resolveAIKeys(userID)
+
+	if primaryTemplate == "cartoon_story" {
+		isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topic) || strings.Contains(strings.ToLower(topic), "hindi")
+		shortRunes := []rune(strings.TrimSpace(topic))
+		if len(shortRunes) > 48 {
+			shortRunes = shortRunes[:48]
+		}
+		shortTopic := string(shortRunes)
+		if isHindi {
+			return []BrainstormIdea{
+				{
+					ID:                     "idea_1",
+					Badge:                  "VIRAL JUNGLE CARTOON",
+					Title:                  "जंगल में महा-मुकाबला और वायरल वीडियो! 🦁📱😂",
+					HookLine:               "अरे भाई लोग देखो! जंगल में दो शेर भिड़ गए और चुपके से कैमरे में रिकॉर्ड हो गया पूरा तमाशा!",
+					VisualConcept:          "6-scene 2D animated cartoon: brawling lions in dust cloud, sneaky cat & donkey recording on 4K phone, and viral forest crowd!",
+					RecommendedTemplate:    "cartoon_story",
+					RecommendedDurationSec: durationSec,
+					RecommendedVoiceID:     "JBFqnCBsd6RMkjVDRZzb",
+				},
+				{
+					ID:                     "idea_2",
+					Badge:                  "COMEDY STORY EPISODE",
+					Title:                  "बिल्ली और गधे का जंगल-ग्राम धमाका! 🐱🫏🔥",
+					HookLine:               "जब बिल्ली ने निकाला फोन और गधे ने लगाई हँसी, पूरे जंगल के जानवरों ने देखा नंबर-1 वायरल रील!",
+					VisualConcept:          "Multi-animal 2D cartoon comedy with animated smartphone REC viewfinder, radio upload waves, and laughing forest animals.",
+					RecommendedTemplate:    "cartoon_story",
+					RecommendedDurationSec: durationSec,
+					RecommendedVoiceID:     "hi-IN-MadhurNeural",
+				},
+				{
+					ID:                     "idea_3",
+					Badge:                  "MORAL & COMEDY",
+					Title:                  fmt.Sprintf("कहानी: %s 🎬🐾", shortTopic),
+					HookLine:               "गुस्से में लड़ाई करोगे तो पूरे जंगल में मज़ाक ही बनेगा—सुनो आज की सबसे मज़ेदार कार्टून कहानी!",
+					VisualConcept:          "Full animated forest episode from opening clash to embarrassed viral reaction and sunset finale.",
+					RecommendedTemplate:    "cartoon_story",
+					RecommendedDurationSec: durationSec,
+					RecommendedVoiceID:     "JBFqnCBsd6RMkjVDRZzb",
+				},
+			}, "animora-cartoon-director"
+		}
+		return []BrainstormIdea{
+			{
+				ID:                     "idea_1",
+				Badge:                  "VIRAL CARTOON EPISODE",
+				Title:                  "Caught on Jungle-Cam: The Viral Forest Showdown! 🦁📱😂",
+				HookLine:               "Two fierce rivals thought nobody was watching their big jungle fight—until a sneaky cat and laughing donkey hit record!",
+				VisualConcept:          "6-scene 2D multi-animal cartoon: brawling rivals in dust cloud, 4K phone REC overlay, viral upload waves, and laughing forest crowd.",
+				RecommendedTemplate:    "cartoon_story",
+				RecommendedDurationSec: durationSec,
+				RecommendedVoiceID:     "JBFqnCBsd6RMkjVDRZzb",
+			},
+			{
+				ID:                     "idea_2",
+				Badge:                  "COMEDY REEL",
+				Title:                  fmt.Sprintf("Animated Story: %s 🎬🐾", shortTopic),
+				HookLine:               "Within ten minutes, every monkey, elephant, and fox in the entire forest was laughing at their screens!",
+				VisualConcept:          "Dynamic multi-character 2D cartoon theater with expressive animal rigs and viral reaction stream.",
+				RecommendedTemplate:    "cartoon_story",
+				RecommendedDurationSec: durationSec,
+				RecommendedVoiceID:     "en-US-AriaNeural",
+			},
+		}, "animora-cartoon-director"
+	}
+
+	// Tier 1: Gemini 2.5 Flash if real API key is configured (env or BYOK vault)
+	if config.IsRealAPIKey(geminiKey) && strings.HasPrefix(strings.TrimSpace(geminiKey), "AIza") {
+		if ideas, err := callGeminiBrainstorm(geminiKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
 			return ideas, "gemini-2.5-flash"
 		}
 	}
 
-	// Tier 2: Groq Llama 3.3 70B if real API key is configured
-	if config.IsRealAPIKey(s.Cfg.GroqAPIKey) {
-		if ideas, err := callGroqBrainstorm(s.Cfg.GroqAPIKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
+	// Tier 2: Groq Llama 3.3 70B if real API key is configured (env or BYOK vault)
+	if config.IsRealAPIKey(groqKey) {
+		if ideas, err := callGroqBrainstorm(groqKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
 			return ideas, "groq-llama-3.3-70b"
 		}
 	}
@@ -443,27 +539,37 @@ type llmSceneDraft struct {
 	AnimationProps   map[string]any `json:"animation_props"`
 }
 
-func (s *Server) tryLLMStoryboard(title, topicPrompt, hookLine, primaryTemplate string, targetCount int, voiceSpeed float64) ([]SceneData, string) {
-	prompt := fmt.Sprintf(`Create a %d-scene educational animated video storyboard as JSON {"scenes":[...]} for Title: %q, Topic: %q, Opening Hook: %q.
+func containsDevanagari(s string) bool {
+	for _, r := range s {
+		if r >= 0x0900 && r <= 0x097F {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate string, targetCount int, voiceSpeed float64) ([]SceneData, string) {
+	geminiKey, groqKey := s.resolveAIKeys(userID)
+	prompt := fmt.Sprintf(`Create a %d-scene animated video storyboard as JSON {"scenes":[...]} for Title: %q, Topic: %q, Opening Hook: %q.
 Each scene object MUST include:
-- "scene_type": one of "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion" (use %q as lead style, mixing complementary styles)
+- "scene_type": one of "cartoon_story", "character_explainer", "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion" (use %q as lead style)
 - "on_screen_headline": concise punchy title (3 to 7 words)
-- "narration_text": clear spoken voiceover sentence (12 to 22 words, conversational educator tone)
+- "narration_text": clear spoken voiceover sentence (12 to 22 words)
 - "animation_props": optional template properties matching the scene_type.
 Return valid JSON only.`, targetCount, title, topicPrompt, hookLine, primaryTemplate)
 
 	var drafts []llmSceneDraft
 	provider := ""
 
-	if config.IsRealAPIKey(s.Cfg.GeminiAPIKey) {
-		if d, err := callGeminiStoryboard(s.Cfg.GeminiAPIKey, prompt); err == nil && len(d) >= 3 {
+	if config.IsRealAPIKey(geminiKey) && strings.HasPrefix(strings.TrimSpace(geminiKey), "AIza") {
+		if d, err := callGeminiStoryboard(geminiKey, prompt); err == nil && len(d) >= 3 {
 			drafts = d
 			provider = "gemini-2.5-flash"
 		}
 	}
 
-	if len(drafts) == 0 && config.IsRealAPIKey(s.Cfg.GroqAPIKey) {
-		if d, err := callGroqStoryboard(s.Cfg.GroqAPIKey, prompt); err == nil && len(d) >= 3 {
+	if len(drafts) == 0 && config.IsRealAPIKey(groqKey) {
+		if d, err := callGroqStoryboard(groqKey, prompt); err == nil && len(d) >= 3 {
 			drafts = d
 			provider = "groq-llama-3.3-70b"
 		}
