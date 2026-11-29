@@ -78,11 +78,11 @@ func Load() *Config {
 
 func IsRealAPIKey(val string) bool {
 	trimmed := strings.TrimSpace(val)
-	if len(trimmed) < 16 {
+	if len(trimmed) < 15 {
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	placeholders := []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "xxxx", "0000"}
+	placeholders := []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "dummy", "123456789", "xxxx", "0000"}
 	for _, p := range placeholders {
 		if strings.Contains(lower, p) {
 			return false
@@ -97,7 +97,7 @@ func IsRealStripeKey(val string) bool {
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	for _, p := range []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "animora"} {
+	for _, p := range []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "dummy", "animora"} {
 		if strings.Contains(lower, p) {
 			return false
 		}

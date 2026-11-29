@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rakeshai-dev/ai-video/apps/api/internal/config"
 	"github.com/rakeshai-dev/ai-video/apps/api/internal/middleware"
 	"github.com/rakeshai-dev/ai-video/apps/api/internal/security"
 )
@@ -462,16 +463,35 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		}
 	}
 
+	elevenKey := ""
+	if config.IsRealAPIKey(s.Cfg.ElevenLabsAPIKey) {
+		elevenKey = s.Cfg.ElevenLabsAPIKey
+	}
+	var byokEleven sql.NullString
+	if s.DB.QueryRow("SELECT byok_elevenlabs_encrypted FROM user_account_vault WHERE user_id = ?", userID).Scan(&byokEleven) == nil && byokEleven.Valid && byokEleven.String != "" {
+		if dec, decErr := security.DecryptAESGCM(byokEleven.String, s.Cfg.VaultEncryptionSecret); decErr == nil && config.IsRealAPIKey(dec) {
+			elevenKey = dec
+		}
+	}
+
+	ttsLabel := edgeVoiceID
+	if proj.VoiceEngine == "elevenlabs" && elevenKey != "" {
+		ttsLabel = fmt.Sprintf("ElevenLabs Pro (%s)", proj.VoiceID)
+	}
+
 	s.updateRenderProgress(renderID, 12,
-		fmt.Sprintf("Stage 1/4: Synthesizing neural voiceover (%s)...", edgeVoiceID),
-		fmt.Sprintf("STAGE_02_TTS: Synthesizing %d scene voiceovers via %s", len(proj.Scenes), edgeVoiceID),
+		fmt.Sprintf("Stage 1/4: Synthesizing neural voiceover (%s)...", ttsLabel),
+		fmt.Sprintf("STAGE_02_TTS: Synthesizing %d scene voiceovers via %s", len(proj.Scenes), ttsLabel),
 	)
 
 	ttsInBytes, _ := json.MarshalIndent(map[string]any{
-		"renderId":    renderID,
-		"edgeVoiceId": edgeVoiceID,
-		"voiceSpeed":  proj.VoiceSpeed,
-		"scenes":      proj.Scenes,
+		"renderId":         renderID,
+		"voiceEngine":      proj.VoiceEngine,
+		"voiceId":          proj.VoiceID,
+		"edgeVoiceId":      edgeVoiceID,
+		"elevenlabsApiKey": elevenKey,
+		"voiceSpeed":       proj.VoiceSpeed,
+		"scenes":           proj.Scenes,
 	}, "", "  ")
 	if err := os.WriteFile(ttsInPath, ttsInBytes, 0644); err != nil {
 		s.autoRefundFailedRender(renderID, userID, projectID, err.Error())

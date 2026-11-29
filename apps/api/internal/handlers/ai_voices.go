@@ -259,7 +259,15 @@ func (s *Server) generateBrainstormIdeas(topic, primaryTemplate string, duration
 	}
 
 	// Tier 3: Deterministic Topic-Aware Go Brainstorm Synthesis
-	cleanTopic := strings.Title(strings.TrimSpace(topic))
+	rawTrimmed := strings.TrimSpace(topic)
+	lowerTrim := strings.ToLower(rawTrimmed)
+	for _, pref := range []string{"how do ", "how does ", "how ", "why do ", "why does ", "why ", "what is ", "what are "} {
+		if strings.HasPrefix(lowerTrim, pref) {
+			rawTrimmed = strings.TrimSpace(rawTrimmed[len(pref):])
+			break
+		}
+	}
+	cleanTopic := strings.Title(rawTrimmed)
 	if len(cleanTopic) > 64 {
 		cleanTopic = cleanTopic[:64]
 	}
@@ -404,4 +412,165 @@ func callGroqBrainstorm(apiKey, topic, tpl string, durationSec int) ([]Brainstor
 		return nil, err
 	}
 	return wrapper.Ideas, nil
+}
+
+type llmSceneDraft struct {
+	SceneType        string         `json:"scene_type"`
+	OnScreenHeadline string         `json:"on_screen_headline"`
+	NarrationText    string         `json:"narration_text"`
+	AnimationProps   map[string]any `json:"animation_props"`
+}
+
+func (s *Server) tryLLMStoryboard(title, topicPrompt, hookLine, primaryTemplate string, targetCount int, voiceSpeed float64) ([]SceneData, string) {
+	prompt := fmt.Sprintf(`Create a %d-scene educational animated video storyboard as JSON {"scenes":[...]} for Title: %q, Topic: %q, Opening Hook: %q.
+Each scene object MUST include:
+- "scene_type": one of "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion" (use %q as lead style, mixing complementary styles)
+- "on_screen_headline": concise punchy title (3 to 7 words)
+- "narration_text": clear spoken voiceover sentence (12 to 22 words, conversational educator tone)
+- "animation_props": optional template properties matching the scene_type.
+Return valid JSON only.`, targetCount, title, topicPrompt, hookLine, primaryTemplate)
+
+	var drafts []llmSceneDraft
+	provider := ""
+
+	if config.IsRealAPIKey(s.Cfg.GeminiAPIKey) {
+		if d, err := callGeminiStoryboard(s.Cfg.GeminiAPIKey, prompt); err == nil && len(d) >= 3 {
+			drafts = d
+			provider = "gemini-2.5-flash"
+		}
+	}
+
+	if len(drafts) == 0 && config.IsRealAPIKey(s.Cfg.GroqAPIKey) {
+		if d, err := callGroqStoryboard(s.Cfg.GroqAPIKey, prompt); err == nil && len(d) >= 3 {
+			drafts = d
+			provider = "groq-llama-3.3-70b"
+		}
+	}
+
+	if len(drafts) == 0 {
+		return nil, ""
+	}
+
+	out := make([]SceneData, 0, len(drafts))
+	for i, dr := range drafts {
+		if i >= 20 {
+			break
+		}
+		tpl := dr.SceneType
+		if !isValidTemplate(tpl) {
+			tpl = primaryTemplate
+		}
+		head := strings.TrimSpace(dr.OnScreenHeadline)
+		if head == "" {
+			head = fmt.Sprintf("Step %d: Key Insight", i+1)
+		}
+		narr := strings.TrimSpace(dr.NarrationText)
+		if len(narr) < 4 {
+			continue
+		}
+		wc := len(strings.Fields(narr))
+		durMs := int(math.Min(15000, math.Max(3500, math.Round((float64(wc)*414.0)/voiceSpeed+600.0))))
+		scID := fmt.Sprintf("sc_%02d", len(out)+1)
+		out = append(out, SceneData{
+			SceneID:          scID,
+			OrderIndex:       len(out) + 1,
+			SceneType:        tpl,
+			OnScreenHeadline: head,
+			NarrationText:    narr,
+			VisualPrompt:     fmt.Sprintf("%s — %s", title, head),
+			AnimationProps:   SanitizeAnimationProps(tpl, dr.AnimationProps, head, title, i),
+			WordTimestamps:   GenerateEstimatedWordTimestamps(narr, durMs),
+			DurationMs:       durMs,
+		})
+	}
+	if len(out) < 3 {
+		return nil, ""
+	}
+	return out, provider
+}
+
+func callGeminiStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
+	reqBody, _ := json.Marshal(map[string]any{
+		"contents": []map[string]any{
+			{"parts": []map[string]string{{"text": prompt}}},
+		},
+		"generationConfig": map[string]any{
+			"responseMimeType": "application/json",
+		},
+	})
+	client := &http.Client{Timeout: 10 * time.Second}
+	u := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=%s", apiKey)
+	resp, err := client.Post(u, "application/json", bytes.NewReader(reqBody))
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("gemini status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Candidates []struct {
+			Content struct {
+				Parts []struct {
+					Text string `json:"text"`
+				} `json:"parts"`
+			} `json:"content"`
+		} `json:"candidates"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+		return nil, fmt.Errorf("empty gemini storyboard")
+	}
+	txt := parsed.Candidates[0].Content.Parts[0].Text
+	var wrapper struct {
+		Scenes []llmSceneDraft `json:"scenes"`
+	}
+	if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Scenes) > 0 {
+		return wrapper.Scenes, nil
+	}
+	var arr []llmSceneDraft
+	if err := json.Unmarshal([]byte(txt), &arr); err != nil {
+		return nil, err
+	}
+	return arr, nil
+}
+
+func callGroqStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
+	reqBody, _ := json.Marshal(map[string]any{
+		"model": "llama-3.3-70b-versatile",
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt},
+		},
+		"response_format": map[string]string{"type": "json_object"},
+	})
+	req, _ := http.NewRequest("POST", "https://api.groq.com/openai/v1/chat/completions", bytes.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 10 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("groq status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Choices) == 0 {
+		return nil, fmt.Errorf("empty groq storyboard")
+	}
+	var wrapper struct {
+		Scenes []llmSceneDraft `json:"scenes"`
+	}
+	if err := json.Unmarshal([]byte(parsed.Choices[0].Message.Content), &wrapper); err != nil {
+		return nil, err
+	}
+	return wrapper.Scenes, nil
 }

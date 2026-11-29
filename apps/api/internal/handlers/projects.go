@@ -345,7 +345,7 @@ func (s *Server) listUserProjects(userID string) []VideoProjectSummary {
 
 var reSentenceSplit = regexp.MustCompile(`[.!?]+\s+|\n+`)
 
-func generateStoryboardScenes(title, topicPrompt, hookLine, mode, customScript string, durationSec int, primaryTemplate string, voiceSpeed float64) ([]SceneData, string) {
+func (s *Server) generateStoryboardScenes(title, topicPrompt, hookLine, mode, customScript string, durationSec int, primaryTemplate string, voiceSpeed float64) ([]SceneData, string) {
 	if voiceSpeed <= 0 {
 		voiceSpeed = 1.0
 	}
@@ -354,6 +354,12 @@ func generateStoryboardScenes(title, topicPrompt, hookLine, mode, customScript s
 		targetCount = 5
 	} else if durationSec >= 90 {
 		targetCount = 12
+	}
+
+	if mode != "custom_script" {
+		if llmScenes, llmProvider := s.tryLLMStoryboard(title, topicPrompt, hookLine, primaryTemplate, targetCount, voiceSpeed); len(llmScenes) >= 3 {
+			return llmScenes, llmProvider
+		}
 	}
 
 	templatesCycle := []string{primaryTemplate, "diagram_flow", "split_comparison", "stat_counter", "illustrated_motion"}
@@ -610,7 +616,7 @@ func (s *Server) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		fallbackApplied = true
 	}
 
-	scenes, providerUsed := generateStoryboardScenes(title, topicPrompt, body.HookLine, mode, body.CustomScript, dur, tpl, speed)
+	scenes, providerUsed := s.generateStoryboardScenes(title, topicPrompt, body.HookLine, mode, body.CustomScript, dur, tpl, speed)
 	scenesBytes, _ := json.Marshal(scenes)
 
 	pHex, _ := security.RandomHex(6)

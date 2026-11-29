@@ -31,6 +31,64 @@ function generateWordTimestamps(text, durationMs) {
   });
 }
 
+function buildWordsFromElevenLabsAlignment(alignment, fallbackText, fallbackDurationMs) {
+  const chars = alignment?.characters;
+  const starts = alignment?.character_start_times_seconds;
+  const ends = alignment?.character_end_times_seconds;
+  if (
+    !Array.isArray(chars) ||
+    !Array.isArray(starts) ||
+    !Array.isArray(ends) ||
+    chars.length === 0
+  ) {
+    return {
+      words: generateWordTimestamps(fallbackText, fallbackDurationMs),
+      durationMs: fallbackDurationMs,
+    };
+  }
+
+  const words = [];
+  let curWord = "";
+  let wordStartSec = null;
+  let wordEndSec = 0;
+
+  for (let i = 0; i < chars.length; i++) {
+    const ch = String(chars[i] ?? "");
+    const st = Number(starts[i] ?? 0);
+    const en = Number(ends[i] ?? st + 0.05);
+
+    if (/\s/.test(ch)) {
+      if (curWord) {
+        words.push({
+          word: curWord,
+          start_ms: Math.max(0, Math.round((wordStartSec ?? 0) * 1000)),
+          end_ms: Math.max(80, Math.round(wordEndSec * 1000)),
+        });
+        curWord = "";
+        wordStartSec = null;
+      }
+    } else {
+      if (wordStartSec === null) wordStartSec = st;
+      curWord += ch;
+      wordEndSec = Math.max(wordEndSec, en);
+    }
+  }
+  if (curWord) {
+    words.push({
+      word: curWord,
+      start_ms: Math.max(0, Math.round((wordStartSec ?? 0) * 1000)),
+      end_ms: Math.max(80, Math.round(wordEndSec * 1000)),
+    });
+  }
+
+  const lastEndMs = words.length > 0 ? words[words.length - 1].end_ms : fallbackDurationMs;
+  const totalDurationMs = Math.max(2600, lastEndMs + 420);
+  return {
+    words: words.length > 0 ? words : generateWordTimestamps(fallbackText, totalDurationMs),
+    durationMs: totalDurationMs,
+  };
+}
+
 function withTimeout(promise, ms, label) {
   let timer;
   const timeoutPromise = new Promise((_, reject) => {
@@ -39,13 +97,115 @@ function withTimeout(promise, ms, label) {
   return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
 }
 
-async function synthesizeOneScene({ renderId, index, scene, edgeVoiceId, voiceSpeed }) {
-  const mp3FileName = `rnd_${renderId}_${String(index + 1).padStart(2, "0")}.mp3`;
+async function tryElevenLabsSynthesis({
+  elevenlabsApiKey,
+  voiceId,
+  narrationText,
+  voiceSpeed,
+  mp3FullPath,
+}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 14000);
+  try {
+    const speed = Math.min(1.2, Math.max(0.7, Number(voiceSpeed) || 1.0));
+    const url = `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(
+      voiceId
+    )}/with-timestamps?output_format=mp3_44100_128`;
+
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "xi-api-key": elevenlabsApiKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        text: narrationText,
+        model_id: "eleven_flash_v2_5",
+        voice_settings: {
+          stability: 0.52,
+          similarity_boost: 0.78,
+          speed,
+        },
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const errTxt = await res.text().catch(() => "");
+      throw new Error(`ElevenLabs HTTP ${res.status}: ${errTxt.slice(0, 140)}`);
+    }
+
+    const json = await res.json();
+    if (!json?.audio_base64) {
+      throw new Error("ElevenLabs response missing audio_base64");
+    }
+
+    const audioBytes = Buffer.from(json.audio_base64, "base64");
+    if (audioBytes.length < 500) {
+      throw new Error("ElevenLabs returned empty audio buffer");
+    }
+
+    fs.writeFileSync(mp3FullPath, audioBytes);
+    // 128kbps = 16,000 bytes/sec fallback estimate if alignment is absent
+    const estimatedMs = Math.max(2600, Math.round((audioBytes.length / 16000) * 1000));
+    const aligned = buildWordsFromElevenLabsAlignment(
+      json.alignment || json.normalized_alignment,
+      narrationText,
+      estimatedMs
+    );
+    return {
+      durationMs: aligned.durationMs,
+      wordTimestamps: aligned.words,
+      provider: "elevenlabs",
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function synthesizeOneScene({
+  renderId,
+  index,
+  scene,
+  voiceEngine,
+  voiceId,
+  edgeVoiceId,
+  elevenlabsApiKey,
+  voiceSpeed,
+}) {
+  const cleanId = String(renderId || "job").replace(/^rnd_/, "");
+  const mp3FileName = `rnd_${cleanId}_${String(index + 1).padStart(2, "0")}.mp3`;
   const mp3FullPath = path.join(PUBLIC_AUDIO_DIR, mp3FileName);
   if (fs.existsSync(mp3FullPath)) {
     fs.unlinkSync(mp3FullPath);
   }
 
+  // 1. Primary: ElevenLabs Pro Neural TTS if selected & API key present
+  if (voiceEngine === "elevenlabs" && elevenlabsApiKey && voiceId) {
+    try {
+      const el = await tryElevenLabsSynthesis({
+        elevenlabsApiKey,
+        voiceId,
+        narrationText: scene.narration_text,
+        voiceSpeed,
+        mp3FullPath,
+      });
+      return {
+        ...scene,
+        voiceover_url: `audio/${mp3FileName}`,
+        duration_ms: el.durationMs,
+        word_timestamps: el.wordTimestamps,
+        tts_provider_used: "elevenlabs",
+        used_fallback_audio: false,
+      };
+    } catch (elErr) {
+      console.warn(
+        `[ElevenLabs -> Edge Neural Fallback] Scene ${index + 1}: ${elErr?.message || elErr}`
+      );
+    }
+  }
+
+  // 2. Secondary / Free Default: Microsoft Edge Neural TTS
   try {
     const { MsEdgeTTS, OUTPUT_FORMAT } = await import("msedge-tts");
     const tts = new MsEdgeTTS();
@@ -87,6 +247,7 @@ async function synthesizeOneScene({ renderId, index, scene, edgeVoiceId, voiceSp
           voiceover_url: `audio/${mp3FileName}`,
           duration_ms: finalDurationMs,
           word_timestamps: generateWordTimestamps(scene.narration_text, audioMs),
+          tts_provider_used: "edge_tts",
           used_fallback_audio: false,
         };
       }
@@ -95,9 +256,8 @@ async function synthesizeOneScene({ renderId, index, scene, edgeVoiceId, voiceSp
     console.warn(`[TTS Fallback] Scene ${index + 1}: ${err?.message || err}`);
   }
 
-  // Offline / rate-limit resilient fallback using local pre-synthesized neural sample
-  const fallbackFile =
-    FALLBACK_SAMPLE_BY_VOICE[edgeVoiceId] || "solar_01.mp3";
+  // 3. Offline / rate-limit resilient fallback using local pre-synthesized neural sample
+  const fallbackFile = FALLBACK_SAMPLE_BY_VOICE[edgeVoiceId] || "solar_01.mp3";
   const fallbackSrc = path.join(PUBLIC_AUDIO_DIR, fallbackFile);
   const keepDurationMs = Math.max(3000, Number(scene.duration_ms) || 5000);
 
@@ -108,6 +268,7 @@ async function synthesizeOneScene({ renderId, index, scene, edgeVoiceId, voiceSp
       voiceover_url: `audio/${mp3FileName}`,
       duration_ms: keepDurationMs,
       word_timestamps: generateWordTimestamps(scene.narration_text, keepDurationMs),
+      tts_provider_used: "cached_neural",
       used_fallback_audio: true,
     };
   }
@@ -117,6 +278,7 @@ async function synthesizeOneScene({ renderId, index, scene, edgeVoiceId, voiceSp
     voiceover_url: undefined,
     duration_ms: keepDurationMs,
     word_timestamps: generateWordTimestamps(scene.narration_text, keepDurationMs),
+    tts_provider_used: "silent_fallback",
     used_fallback_audio: true,
   };
 }
@@ -132,7 +294,15 @@ async function main() {
   const inputPath = inArg.slice("--input=".length);
   const outputPath = outArg.slice("--output=".length);
   const payload = JSON.parse(fs.readFileSync(inputPath, "utf8"));
-  const { renderId, edgeVoiceId, voiceSpeed, scenes } = payload;
+  const {
+    renderId,
+    voiceEngine,
+    voiceId,
+    edgeVoiceId,
+    elevenlabsApiKey,
+    voiceSpeed,
+    scenes,
+  } = payload;
 
   const enriched = [];
   for (let i = 0; i < scenes.length; i++) {
@@ -140,7 +310,10 @@ async function main() {
       renderId,
       index: i,
       scene: scenes[i],
+      voiceEngine: voiceEngine || "edge_tts",
+      voiceId: voiceId || edgeVoiceId || "en-US-ChristopherNeural",
       edgeVoiceId: edgeVoiceId || "en-US-ChristopherNeural",
+      elevenlabsApiKey: elevenlabsApiKey || "",
       voiceSpeed: voiceSpeed || 1.0,
     });
     enriched.push(result);
@@ -149,6 +322,7 @@ async function main() {
         sceneIndex: i + 1,
         totalScenes: scenes.length,
         durationMs: result.duration_ms,
+        provider: result.tts_provider_used || "edge_tts",
         usedFallback: Boolean(result.used_fallback_audio),
       })}\n`
     );
