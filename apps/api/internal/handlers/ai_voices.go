@@ -296,6 +296,21 @@ func (s *Server) HandleBrainstorm(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, durationSec, seed int, language string) ([]BrainstormIdea, string) {
 	geminiKey, groqKey := s.resolveAIKeys(userID)
+	isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topic) || strings.Contains(strings.ToLower(topic), "hindi")
+
+	// Tier 1: Live Gemini 3.5 Flash-Lite (supports both AIza... and AQ... Gemini keys across ALL templates!)
+	if config.IsRealAPIKey(geminiKey) {
+		if ideas, err := callGeminiBrainstorm(geminiKey, topic, primaryTemplate, durationSec, isHindi); err == nil && len(ideas) >= 3 {
+			return ideas, "gemini-3.5-flash-lite"
+		}
+	}
+
+	// Tier 2: Groq Llama 3.3 70B if real API key is configured (env or BYOK vault)
+	if config.IsRealAPIKey(groqKey) {
+		if ideas, err := callGroqBrainstorm(groqKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
+			return ideas, "groq-llama-3.3-70b"
+		}
+	}
 
 	if primaryTemplate == "cartoon_3d" {
 		isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topic) || strings.Contains(strings.ToLower(topic), "hindi")
@@ -412,20 +427,6 @@ func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, 
 		}, "animora-cartoon-director"
 	}
 
-	// Tier 1: Gemini 2.5 Flash if real API key is configured (env or BYOK vault)
-	if config.IsRealAPIKey(geminiKey) && strings.HasPrefix(strings.TrimSpace(geminiKey), "AIza") {
-		if ideas, err := callGeminiBrainstorm(geminiKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
-			return ideas, "gemini-2.5-flash"
-		}
-	}
-
-	// Tier 2: Groq Llama 3.3 70B if real API key is configured (env or BYOK vault)
-	if config.IsRealAPIKey(groqKey) {
-		if ideas, err := callGroqBrainstorm(groqKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
-			return ideas, "groq-llama-3.3-70b"
-		}
-	}
-
 	// Tier 3: Deterministic Topic-Aware Go Brainstorm Synthesis
 	rawTrimmed := strings.TrimSpace(topic)
 	lowerTrim := strings.ToLower(rawTrimmed)
@@ -499,8 +500,26 @@ func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, 
 	}, "animora-go-deterministic"
 }
 
-func callGeminiBrainstorm(apiKey, topic, tpl string, durationSec int) ([]BrainstormIdea, error) {
-	prompt := fmt.Sprintf(`Generate exactly 5 short educational video ideas as a JSON array for topic: %q. Each item must have keys: id, badge, title, hookLine, visualConcept, recommendedTemplate (one of diagram_flow, kids_counting, split_comparison, stat_counter, illustrated_motion; prefer %s), recommendedDurationSec (%d), recommendedVoiceId (en-US-ChristopherNeural). Return raw JSON array only.`, topic, tpl, durationSec)
+func callGeminiBrainstorm(apiKey, topic, tpl string, durationSec int, isHindi bool) ([]BrainstormIdea, error) {
+	langRule := "Write title and hookLine in punchy English, and write visualConcept as a clear scene-by-scene visual picture plan (Scene 1 -> Scene 2 -> Scene 3 -> Scene 4) so the creator clearly pictures every scene."
+	defaultVoice := "JBFqnCBsd6RMkjVDRZzb"
+	if isHindi {
+		langRule = "Write title and hookLine in natural, expressive Hindi (Devanagari script), and write visualConcept as a clear scene-by-scene visual picture plan (Scene 1 -> Scene 2 -> Scene 3 -> Scene 4)."
+		defaultVoice = "hi-IN-MadhurNeural"
+	}
+
+	prompt := fmt.Sprintf(`Generate exactly 4 distinct, vivid video story/explainer concepts as a JSON array for user prompt: %q.
+%s
+Each JSON object in the array MUST have exact keys:
+- "id": "idea_1" .. "idea_4"
+- "badge": short uppercase style tag (e.g. "DRAMATIC STORY ARC", "COMEDY TWIST", "STEP-BY-STEP VISUAL", "3D ADVENTURE")
+- "title": catchy specific title directly about %q
+- "hookLine": gripping 1-sentence opening spoken hook
+- "visualConcept": clear Scene 1 -> Scene 2 -> Scene 3 -> Scene 4 visual picture description
+- "recommendedTemplate": one of "cartoon_3d", "cartoon_story", "character_explainer", "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion" (use %q for idea_1 and idea_2)
+- "recommendedDurationSec": %d
+- "recommendedVoiceId": %q
+Return valid JSON array only.`, topic, langRule, topic, tpl, durationSec, defaultVoice)
 
 	reqBody, _ := json.Marshal(map[string]any{
 		"contents": []map[string]any{
@@ -511,34 +530,59 @@ func callGeminiBrainstorm(apiKey, topic, tpl string, durationSec int) ([]Brainst
 		},
 	})
 
-	client := &http.Client{Timeout: 6 * time.Second}
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=%s", apiKey)
-	resp, err := client.Post(url, "application/json", bytes.NewReader(reqBody))
-	if err != nil {
-		return nil, err
+	client := &http.Client{Timeout: 12 * time.Second}
+	for _, modelName := range []string{"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"} {
+		u := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", modelName, apiKey)
+		resp, err := client.Post(u, "application/json", bytes.NewReader(reqBody))
+		if err != nil {
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			continue
+		}
+		var parsed struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+		}
+		if json.Unmarshal(raw, &parsed) != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+			continue
+		}
+		txt := strings.TrimSpace(parsed.Candidates[0].Content.Parts[0].Text)
+		var ideas []BrainstormIdea
+		if json.Unmarshal([]byte(txt), &ideas) == nil && len(ideas) > 0 {
+			for i := range ideas {
+				if !isValidTemplate(ideas[i].RecommendedTemplate) {
+					ideas[i].RecommendedTemplate = tpl
+				}
+				if ideas[i].RecommendedDurationSec == 0 {
+					ideas[i].RecommendedDurationSec = durationSec
+				}
+			}
+			return ideas, nil
+		}
+		var wrapper struct {
+			Ideas []BrainstormIdea `json:"ideas"`
+		}
+		if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Ideas) > 0 {
+			for i := range wrapper.Ideas {
+				if !isValidTemplate(wrapper.Ideas[i].RecommendedTemplate) {
+					wrapper.Ideas[i].RecommendedTemplate = tpl
+				}
+				if wrapper.Ideas[i].RecommendedDurationSec == 0 {
+					wrapper.Ideas[i].RecommendedDurationSec = durationSec
+				}
+			}
+			return wrapper.Ideas, nil
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("gemini status %d", resp.StatusCode)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	var parsed struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return nil, fmt.Errorf("empty gemini response")
-	}
-	var ideas []BrainstormIdea
-	if err := json.Unmarshal([]byte(parsed.Candidates[0].Content.Parts[0].Text), &ideas); err != nil {
-		return nil, err
-	}
-	return ideas, nil
+	return nil, fmt.Errorf("gemini brainstorm unavailable")
 }
 
 func callGroqBrainstorm(apiKey, topic, tpl string, durationSec int) ([]BrainstormIdea, error) {
@@ -598,23 +642,49 @@ func containsDevanagari(s string) bool {
 	return false
 }
 
-func (s *Server) tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate string, targetCount int, voiceSpeed float64) ([]SceneData, string) {
+func (s *Server) tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate, language string, targetCount int, voiceSpeed float64) ([]SceneData, string) {
 	geminiKey, groqKey := s.resolveAIKeys(userID)
-	prompt := fmt.Sprintf(`Create a %d-scene animated video storyboard as JSON {"scenes":[...]} for Title: %q, Topic: %q, Opening Hook: %q.
+	isHindi := strings.EqualFold(language, "hi") || containsDevanagari(topicPrompt) || containsDevanagari(title) || strings.Contains(strings.ToLower(topicPrompt), "hindi")
+	langInstruction := "Write on_screen_headline and narration_text in vivid, natural English."
+	if isHindi {
+		langInstruction = "Write on_screen_headline and narration_text in natural, expressive Hindi (Devanagari script)."
+	}
+
+	templateGuide := ""
+	switch primaryTemplate {
+	case "cartoon_story":
+		templateGuide = `For "cartoon_story", set "animation_props" with:
+- "environment": one of "jungle_clearing", "jungle_bushes", "treetop_signal", "forest_crowd", "sunset_stage"
+- "scene_fx": one of "brawl_dust", "phone_rec_overlay", "viral_upload_waves", "viral_hearts_stream", "shock_sweat"
+- "comic_callout": short punchy action caption with emoji
+- "actors": array of 2 to 4 objects {"species": "lion"|"lion_rival"|"cat"|"donkey"|"monkey"|"elephant"|"fox", "action": "fight_left"|"fight_right"|"record_phone"|"laugh_point"|"upload_viral"|"watch_phone"|"embarrassed"|"celebrate"|"talk", "position": "left"|"center_left"|"center"|"center_right"|"right"|"foreground_left"|"foreground_right", "flip_x": true|false}`
+	case "cartoon_3d":
+		templateGuide = `For "cartoon_3d", set "animation_props" with:
+- "world_preset": one of "bedroom_3d", "pocket_magic_3d", "park_portal_3d", "sky_flight_3d", "park_friends_3d", "sunset_town_3d"
+- "camera_rig": one of "orbit_smooth", "dolly_in", "hero_low_angle", "sky_tracking"
+- "gadget_prop": one of "none", "time_gadget", "anywhere_door", "bamboo_copter"
+- "callout_3d": short 3D scene caption with emoji
+- "actors": array of 2 to 4 objects {"role": "robot_cat"|"kid_boy"|"girl_friend"|"bully_kid"|"lion_3d"|"cat_3d"|"donkey_3d", "action": "talk_wave"|"panic_jump"|"pull_gadget"|"fly_copter"|"walk_happy"|"celebrate_3d"|"fight_3d"|"record_3d", "slot": "left"|"center_left"|"center"|"center_right"|"right"}`
+	case "character_explainer":
+		templateGuide = `For "character_explainer", set "animation_props" with "prop_type" ("chai"|"coin"|"dumbbell"|"crown"), "board_title", "speech_bubble", and "steps": 3 items {"badge","title","detail","icon","accent_hex"}.`
+	}
+
+	prompt := fmt.Sprintf(`Create a %d-scene animated video storyboard as JSON {"scenes":[...]} for Title: %q, Story/Topic Prompt: %q, Opening Hook: %q.
+%s
 Each scene object MUST include:
-- "scene_type": one of "cartoon_story", "character_explainer", "diagram_flow", "kids_counting", "split_comparison", "stat_counter", "illustrated_motion" (use %q as lead style)
-- "on_screen_headline": concise punchy title (3 to 7 words)
-- "narration_text": clear spoken voiceover sentence (12 to 22 words)
-- "animation_props": optional template properties matching the scene_type.
-Return valid JSON only.`, targetCount, title, topicPrompt, hookLine, primaryTemplate)
+- "scene_type": %q (keep consistent or mix "diagram_flow", "split_comparison", "stat_counter", "character_explainer" if educational)
+- "on_screen_headline": concise punchy scene title (3 to 7 words, max 60 chars)
+- "narration_text": expressive spoken voiceover for this scene (16 to 26 words)
+- "animation_props": object matching the scene_type. %s
+Return valid JSON only.`, targetCount, title, topicPrompt, hookLine, langInstruction, primaryTemplate, templateGuide)
 
 	var drafts []llmSceneDraft
 	provider := ""
 
-	if config.IsRealAPIKey(geminiKey) && strings.HasPrefix(strings.TrimSpace(geminiKey), "AIza") {
+	if config.IsRealAPIKey(geminiKey) {
 		if d, err := callGeminiStoryboard(geminiKey, prompt); err == nil && len(d) >= 3 {
 			drafts = d
-			provider = "gemini-2.5-flash"
+			provider = "gemini-3.5-flash-lite"
 		}
 	}
 
@@ -676,41 +746,43 @@ func callGeminiStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
 			"responseMimeType": "application/json",
 		},
 	})
-	client := &http.Client{Timeout: 10 * time.Second}
-	u := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=%s", apiKey)
-	resp, err := client.Post(u, "application/json", bytes.NewReader(reqBody))
-	if err != nil {
-		return nil, err
+	client := &http.Client{Timeout: 16 * time.Second}
+	for _, modelName := range []string{"gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-latest"} {
+		u := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent?key=%s", modelName, apiKey)
+		resp, err := client.Post(u, "application/json", bytes.NewReader(reqBody))
+		if err != nil {
+			continue
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode >= 300 {
+			continue
+		}
+		var parsed struct {
+			Candidates []struct {
+				Content struct {
+					Parts []struct {
+						Text string `json:"text"`
+					} `json:"parts"`
+				} `json:"content"`
+			} `json:"candidates"`
+		}
+		if json.Unmarshal(raw, &parsed) != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
+			continue
+		}
+		txt := parsed.Candidates[0].Content.Parts[0].Text
+		var wrapper struct {
+			Scenes []llmSceneDraft `json:"scenes"`
+		}
+		if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Scenes) > 0 {
+			return wrapper.Scenes, nil
+		}
+		var arr []llmSceneDraft
+		if json.Unmarshal([]byte(txt), &arr) == nil && len(arr) > 0 {
+			return arr, nil
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("gemini status %d", resp.StatusCode)
-	}
-	raw, _ := io.ReadAll(resp.Body)
-	var parsed struct {
-		Candidates []struct {
-			Content struct {
-				Parts []struct {
-					Text string `json:"text"`
-				} `json:"parts"`
-			} `json:"content"`
-		} `json:"candidates"`
-	}
-	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Candidates) == 0 || len(parsed.Candidates[0].Content.Parts) == 0 {
-		return nil, fmt.Errorf("empty gemini storyboard")
-	}
-	txt := parsed.Candidates[0].Content.Parts[0].Text
-	var wrapper struct {
-		Scenes []llmSceneDraft `json:"scenes"`
-	}
-	if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Scenes) > 0 {
-		return wrapper.Scenes, nil
-	}
-	var arr []llmSceneDraft
-	if err := json.Unmarshal([]byte(txt), &arr); err != nil {
-		return nil, err
-	}
-	return arr, nil
+	return nil, fmt.Errorf("gemini storyboard unavailable")
 }
 
 func callGroqStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {

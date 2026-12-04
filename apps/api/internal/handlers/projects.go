@@ -913,16 +913,6 @@ func (s *Server) generateStoryboardScenes(userID, title, topicPrompt, hookLine, 
 		voiceSpeed = 1.0
 	}
 
-	// Dedicated Real-Time 3D CGI Doraemon-Style Story Director (~40s / 6 scenes)
-	if primaryTemplate == "cartoon_3d" && mode != "custom_script" {
-		return buildDynamicCartoon3DScenes(title, topicPrompt, language, voiceSpeed), "animora-3d-cgi-director"
-	}
-
-	// Dedicated Multi-Character 2D Cartoon Story Arc Director (~40s / 6 scenes)
-	if primaryTemplate == "cartoon_story" && mode != "custom_script" {
-		return buildDynamicCartoonStoryScenes(title, topicPrompt, hookLine, language, durationSec, voiceSpeed), "animora-cartoon-story-director"
-	}
-
 	targetCount := 8
 	if durationSec <= 30 {
 		targetCount = 5
@@ -932,10 +922,19 @@ func (s *Server) generateStoryboardScenes(userID, title, topicPrompt, hookLine, 
 		targetCount = 12
 	}
 
+	// Tier 1: Live Gemini 3.5 / Groq LLM Storyboard Director FIRST for ALL templates!
 	if mode != "custom_script" {
-		if llmScenes, llmProvider := s.tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate, targetCount, voiceSpeed); len(llmScenes) >= 3 {
+		if llmScenes, llmProvider := s.tryLLMStoryboard(userID, title, topicPrompt, hookLine, primaryTemplate, language, targetCount, voiceSpeed); len(llmScenes) >= 3 {
 			return llmScenes, llmProvider
 		}
+	}
+
+	// Tier 2: Offline Fallback Story Directors if LLM is unreachable
+	if primaryTemplate == "cartoon_3d" && mode != "custom_script" {
+		return buildDynamicCartoon3DScenes(title, topicPrompt, language, voiceSpeed), "animora-3d-cgi-director"
+	}
+	if primaryTemplate == "cartoon_story" && mode != "custom_script" {
+		return buildDynamicCartoonStoryScenes(title, topicPrompt, hookLine, language, durationSec, voiceSpeed), "animora-cartoon-story-director"
 	}
 
 	templatesCycle := []string{primaryTemplate, "diagram_flow", "split_comparison", "stat_counter", "illustrated_motion"}

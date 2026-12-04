@@ -662,11 +662,9 @@ export default function CreateVideoWizardClient({
                             }`}
                           >
                             <p className="text-[#E4E4E7] font-medium">&ldquo;{idea.hookLine}&rdquo;</p>
-                            {selected && (
-                              <p className="mt-1.5 text-[11px] font-mono text-[#71717A]">
-                                → Visual cue: {idea.visualConcept}
-                              </p>
-                            )}
+                            <p className="mt-2 pt-2 border-t border-[#27272A]/70 text-[11px] font-mono text-[#9BFFCE]">
+                              🎬 Scene Plan: {idea.visualConcept}
+                            </p>
                           </div>
 
                           <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#A1A1AA]">
