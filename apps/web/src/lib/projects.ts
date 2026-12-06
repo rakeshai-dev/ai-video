@@ -9,7 +9,8 @@ export type SceneType =
   | "illustrated_motion"
   | "character_explainer"
   | "cartoon_story"
-  | "cartoon_3d";
+  | "cartoon_3d"
+  | "cinematic_cartoon";
 
 export type SubtitleStyle =
   | "karaoke_highlight"

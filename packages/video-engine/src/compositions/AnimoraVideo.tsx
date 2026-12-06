@@ -12,6 +12,7 @@ import { SubtitleOverlay } from "../subtitles/SubtitleOverlay";
 import { Cartoon3DScene } from "../templates/Cartoon3DScene";
 import { CartoonStoryScene } from "../templates/CartoonStoryScene";
 import { CharacterExplainerScene } from "../templates/CharacterExplainerScene";
+import { CinematicCartoonScene } from "../templates/CinematicCartoonScene";
 import { DiagramFlowScene } from "../templates/DiagramFlowScene";
 import { IllustratedMotionScene } from "../templates/IllustratedMotionScene";
 import { KidsCountingScene } from "../templates/KidsCountingScene";
@@ -22,6 +23,7 @@ import {
   Cartoon3DProps,
   CartoonStoryProps,
   CharacterExplainerProps,
+  CinematicCartoonProps,
   DiagramFlowProps,
   IllustratedMotionProps,
   KidsCountingProps,
@@ -213,6 +215,17 @@ const SingleSceneView: React.FC<{
         {scene.scene_type === "cartoon_3d" && (
           <Cartoon3DScene
             props={scene.animation_props as Cartoon3DProps}
+            wordTimestamps={scene.word_timestamps}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "cinematic_cartoon" && (
+          <CinematicCartoonScene
+            props={scene.animation_props as CinematicCartoonProps}
             wordTimestamps={scene.word_timestamps}
             headline={scene.on_screen_headline}
             durationMs={scene.duration_ms}

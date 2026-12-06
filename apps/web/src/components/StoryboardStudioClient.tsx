@@ -28,6 +28,7 @@ const SCENE_TEMPLATES: Array<{
   shortLabel: string;
   icon: string;
 }> = [
+  { id: "cinematic_cartoon", label: "Cinematic Animated Film", shortLabel: "CINEMA", icon: "movie" },
   { id: "cartoon_3d", label: "Real 3D CGI Cartoon", shortLabel: "3D CGI", icon: "view_in_ar" },
   { id: "cartoon_story", label: "2D Cartoon Story", shortLabel: "STORY", icon: "pets" },
   { id: "character_explainer", label: "2D Talking Cartoon", shortLabel: "CARTOON", icon: "face" },

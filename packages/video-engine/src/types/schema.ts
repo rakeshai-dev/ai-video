@@ -6,7 +6,8 @@ export type SceneType =
   | "illustrated_motion"
   | "character_explainer"
   | "cartoon_story"
-  | "cartoon_3d";
+  | "cartoon_3d"
+  | "cinematic_cartoon";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -196,6 +197,19 @@ export interface Cartoon3DProps {
   actors: Actor3DSpec[];
 }
 
+// Template 9: Cinematic 2-Bone IK Running/Walking Parallax Animated Short Film
+export interface CinematicCartoonProps {
+  shot_type:
+    | "storm_ditch_trapped"
+    | "boy_running_rain"
+    | "river_rope_rescue"
+    | "lantern_standoff"
+    | "mother_elephant_charge"
+    | "sunrise_reunion";
+  weather?: "monsoon_storm" | "misty_night" | "golden_dawn";
+  story_caption?: string;
+}
+
 export type AnyAnimationProps =
   | KidsCountingProps
   | DiagramFlowProps
@@ -204,7 +218,8 @@ export type AnyAnimationProps =
   | IllustratedMotionProps
   | CharacterExplainerProps
   | CartoonStoryProps
-  | Cartoon3DProps;
+  | Cartoon3DProps
+  | CinematicCartoonProps;
 
 export interface SceneData {
   scene_id: string;

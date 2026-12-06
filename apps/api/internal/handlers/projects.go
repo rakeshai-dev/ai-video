@@ -199,6 +199,12 @@ func BuildDefaultAnimationProps(sceneType, headline, topicTitle string, sceneIdx
 				{"role": "kid_boy", "action": "panic_jump", "slot": "center_right"},
 			},
 		}
+	case "cinematic_cartoon":
+		return map[string]any{
+			"shot_type":     "boy_running_rain",
+			"weather":       "monsoon_storm",
+			"story_caption": "🌧️ तूफानी रात में रेस्क्यू मिशन!",
+		}
 	default:
 		return map[string]any{
 			"flow_direction": "auto",
