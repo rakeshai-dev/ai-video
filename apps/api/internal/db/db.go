@@ -229,6 +229,40 @@ func migrate(conn *sql.DB) error {
 		updated_at TEXT NOT NULL,
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 	);
+
+	CREATE TABLE IF NOT EXISTS youtube_accounts (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		channel_id TEXT NOT NULL,
+		channel_title TEXT NOT NULL,
+		custom_url TEXT NOT NULL DEFAULT '',
+		thumbnail_url TEXT NOT NULL DEFAULT '',
+		subscriber_count INTEGER NOT NULL DEFAULT 0,
+		encrypted_access_token TEXT NOT NULL,
+		encrypted_refresh_token TEXT NOT NULL DEFAULT '',
+		token_expires_at TEXT NOT NULL,
+		status TEXT NOT NULL DEFAULT 'active',
+		created_at TEXT NOT NULL,
+		updated_at TEXT NOT NULL,
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	);
+
+	CREATE TABLE IF NOT EXISTS youtube_publishes (
+		id TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		project_id TEXT NOT NULL,
+		channel_id TEXT NOT NULL,
+		channel_title TEXT NOT NULL,
+		title TEXT NOT NULL,
+		description TEXT NOT NULL DEFAULT '',
+		privacy_status TEXT NOT NULL DEFAULT 'public',
+		video_id TEXT NOT NULL,
+		video_url TEXT NOT NULL,
+		published_at TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+		FOREIGN KEY (project_id) REFERENCES video_projects(id) ON DELETE CASCADE
+	);
 	`
 	if _, err := conn.Exec(schema); err != nil {
 		return err

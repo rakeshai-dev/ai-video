@@ -21,6 +21,11 @@ type Config struct {
 	ElevenLabsAPIKey      string
 	MetaAppID             string
 	MetaAppSecret         string
+	GoogleClientID        string
+	GoogleClientSecret    string
+	CloudinaryCloudName   string
+	CloudinaryAPIKey      string
+	CloudinaryAPISecret   string
 	StripeSecretKey       string
 	VaultEncryptionSecret string
 	AppURL                string
@@ -72,9 +77,14 @@ func Load() *Config {
 		ElevenLabsAPIKey:      os.Getenv("ELEVENLABS_API_KEY"),
 		MetaAppID:             os.Getenv("META_APP_ID"),
 		MetaAppSecret:         os.Getenv("META_APP_SECRET"),
+		GoogleClientID:        os.Getenv("GOOGLE_CLIENT_ID"),
+		GoogleClientSecret:    os.Getenv("GOOGLE_CLIENT_SECRET"),
+		CloudinaryCloudName:   os.Getenv("CLOUDINARY_CLOUD_NAME"),
+		CloudinaryAPIKey:      os.Getenv("CLOUDINARY_API_KEY"),
+		CloudinaryAPISecret:   os.Getenv("CLOUDINARY_API_SECRET"),
 		StripeSecretKey:       os.Getenv("STRIPE_SECRET_KEY"),
 		VaultEncryptionSecret: vaultKey,
-		AppURL:                getEnv("NEXT_PUBLIC_APP_URL", "http://localhost:3010"),
+		AppURL:                getEnv("NEXT_PUBLIC_APP_URL", getEnv("APP_URL", "http://localhost:3010")),
 	}
 }
 
@@ -85,6 +95,21 @@ func IsRealAPIKey(val string) bool {
 	}
 	lower := strings.ToLower(trimmed)
 	placeholders := []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "dummy", "123456789", "xxxx", "0000"}
+	for _, p := range placeholders {
+		if strings.Contains(lower, p) {
+			return false
+		}
+	}
+	return true
+}
+
+func IsRealShortSecret(val string) bool {
+	trimmed := strings.TrimSpace(val)
+	if len(trimmed) < 5 {
+		return false
+	}
+	lower := strings.ToLower(trimmed)
+	placeholders := []string{"your_", "placeholder", "replace", "example", "demo", "mock", "sample", "dummy", "xxxx"}
 	for _, p := range placeholders {
 		if strings.Contains(lower, p) {
 			return false

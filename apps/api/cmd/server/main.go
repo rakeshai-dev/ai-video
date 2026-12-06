@@ -72,6 +72,10 @@ func main() {
 		api.Get("/instagram/oauth/start", srv.HandleInstagramOAuthStart)
 		api.Get("/instagram/oauth/callback", srv.HandleInstagramOAuthCallback)
 
+		// YouTube Shorts browser redirect OAuth endpoints
+		api.Get("/youtube/oauth/start", srv.HandleYouTubeOAuthStart)
+		api.Get("/youtube/callback", srv.HandleYouTubeOAuthCallback)
+
 		// Protected Tenant-Isolated Endpoints (`animora_session` cookie OR `Bearer ak_live_...`)
 		api.Group(func(priv chi.Router) {
 			priv.Use(middleware.RequireAuth(conn))
@@ -108,6 +112,11 @@ func main() {
 			priv.Post("/instagram/refresh", srv.HandleRefreshInstagram)
 			priv.Post("/instagram/probe", srv.HandleProbeInstagram)
 			priv.Post("/publish/instagram", srv.HandlePublishInstagram)
+
+			// Real YouTube Shorts Vault & Publisher
+			priv.Get("/youtube/account", srv.HandleGetYouTubeAccount)
+			priv.Delete("/youtube/account", srv.HandleDisconnectYouTube)
+			priv.Post("/publish/youtube", srv.HandlePublishYouTube)
 
 			// F-09 Content Calendar & Scheduled Reels Queue
 			priv.Get("/schedule", srv.HandleListSchedule)

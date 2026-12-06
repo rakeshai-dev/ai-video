@@ -281,6 +281,11 @@ func (s *Server) HandleDisconnectInstagram(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) connectInstagramInternal(userID, rawHandle, displayName, accountType string, sandboxMode bool, tokenOverride string, simulateExpired bool) (map[string]any, error) {
+	// Save helper supporting real OAuth fields (igUserID, followersCount, expiryDays)
+	return s.connectInstagramWithMeta(userID, rawHandle, displayName, accountType, sandboxMode, tokenOverride, simulateExpired, "", 18400, 60)
+}
+
+func (s *Server) connectInstagramWithMeta(userID, rawHandle, displayName, accountType string, sandboxMode bool, tokenOverride string, simulateExpired bool, realIGUserID string, followersCount int, expiryDays int) (map[string]any, error) {
 	handle, cleanUser := normalizeIGHandle(rawHandle)
 	rawToken := tokenOverride
 	if rawToken == "" {
@@ -294,7 +299,10 @@ func (s *Server) connectInstagramInternal(userID, rawHandle, displayName, accoun
 
 	now := time.Now().UTC()
 	nowIso := now.Format(time.RFC3339Nano)
-	expIso := now.Add(60 * 24 * time.Hour).Format(time.RFC3339Nano)
+	if expiryDays <= 0 {
+		expiryDays = 60
+	}
+	expIso := now.Add(time.Duration(expiryDays) * 24 * time.Hour).Format(time.RFC3339Nano)
 	status := "active"
 	if simulateExpired {
 		expIso = now.Add(-2 * time.Hour).Format(time.RFC3339Nano)
@@ -305,11 +313,22 @@ func (s *Server) connectInstagramInternal(userID, rawHandle, displayName, accoun
 		displayName = strings.Title(strings.ReplaceAll(strings.ReplaceAll(cleanUser, "_", " "), ".", " "))
 	}
 	socHex, _ := security.RandomHex(6)
-	igUIDHex, _ := security.RandomHex(4)
-	igUserID := "178414" + fmt.Sprintf("%d", len(igUIDHex)*135792468)[:9]
+	igUserID := strings.TrimSpace(realIGUserID)
+	if igUserID == "" {
+		igUIDHex, _ := security.RandomHex(4)
+		igUserID = "178414" + fmt.Sprintf("%d", len(igUIDHex)*135792468)[:9]
+	}
 	fbPageName := displayName + " Studio"
-	fbPageID := "fb_pg_" + socHex[:8]
-	scopesBytes, _ := json.Marshal(requiredScopes)
+	fbPageID := "ig_biz_" + socHex[:8]
+	scopesList := requiredScopes
+	if !sandboxMode {
+		scopesList = []string{"instagram_business_basic", "instagram_business_content_publish"}
+	}
+	scopesBytes, _ := json.Marshal(scopesList)
+
+	if followersCount < 0 {
+		followersCount = 0
+	}
 
 	sbInt := 1
 	if !sandboxMode {
@@ -329,9 +348,9 @@ func (s *Server) connectInstagramInternal(userID, rawHandle, displayName, accoun
 			account_type, fb_page_name, fb_page_id, followers_count,
 			encrypted_token, sandbox_mode, status, scopes_json,
 			token_expires_at, created_at, updated_at
-		) VALUES (?, ?, 'instagram', ?, ?, ?, ?, ?, ?, 18400, ?, ?, ?, ?, ?, ?, ?)`,
+		) VALUES (?, ?, 'instagram', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		"soc_"+socHex, userID, handle, displayName, igUserID,
-		accountType, fbPageName, fbPageID, encToken, sbInt, status, string(scopesBytes),
+		accountType, fbPageName, fbPageID, followersCount, encToken, sbInt, status, string(scopesBytes),
 		expIso, nowIso, nowIso,
 	); err != nil {
 		return nil, err
@@ -530,10 +549,12 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 	redirectURI := origin + "/api/v1/instagram/oauth/callback"
 
 	q := url.Values{}
+	q.Set("enable_fb_login", "0")
+	q.Set("force_authentication", "1")
 	q.Set("client_id", s.Cfg.MetaAppID)
 	q.Set("redirect_uri", redirectURI)
-	q.Set("scope", strings.Join(requiredScopes, ","))
 	q.Set("response_type", "code")
+	q.Set("scope", "instagram_business_basic,instagram_business_content_publish")
 	q.Set("state", state)
 
 	http.SetCookie(w, &http.Cookie{
@@ -546,7 +567,7 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 		Secure:   s.Cfg.Env == "production",
 	})
 
-	http.Redirect(w, r, "https://www.facebook.com/v21.0/dialog/oauth?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, "https://www.instagram.com/oauth/authorize?"+q.Encode(), http.StatusFound)
 }
 
 func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Request) {
@@ -556,7 +577,12 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	code := r.URL.Query().Get("code")
+	if errParam := r.URL.Query().Get("error"); errParam != "" {
+		http.Redirect(w, r, "/dashboard/integrations?oauth_error="+url.QueryEscape(errParam), http.StatusFound)
+		return
+	}
+
+	code := strings.TrimSuffix(r.URL.Query().Get("code"), "#_")
 	state := r.URL.Query().Get("state")
 	stateCookie, _ := r.Cookie("animora_ig_oauth_state")
 	storedState := ""
@@ -577,28 +603,101 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	origin := strings.TrimRight(s.Cfg.AppURL, "/")
 	redirectURI := origin + "/api/v1/instagram/oauth/callback"
 
-	client := &http.Client{Timeout: 10 * time.Second}
-	shortURL := fmt.Sprintf("https://graph.facebook.com/v21.0/oauth/access_token?client_id=%s&redirect_uri=%s&client_secret=%s&code=%s",
-		url.QueryEscape(s.Cfg.MetaAppID), url.QueryEscape(redirectURI), url.QueryEscape(s.Cfg.MetaAppSecret), url.QueryEscape(code))
+	client := &http.Client{Timeout: 20 * time.Second}
 
-	resp, err := client.Get(shortURL)
+	// Step 1: Exchange code for short-lived Instagram User Access Token
+	form := url.Values{}
+	form.Set("client_id", s.Cfg.MetaAppID)
+	form.Set("client_secret", s.Cfg.MetaAppSecret)
+	form.Set("grant_type", "authorization_code")
+	form.Set("redirect_uri", redirectURI)
+	form.Set("code", code)
+
+	resp, err := client.PostForm("https://api.instagram.com/oauth/access_token", form)
 	if err != nil {
-		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_failed", http.StatusFound)
+		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_network_error", http.StatusFound)
 		return
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(resp.Body)
-	var tokResp struct {
+
+	var shortResp struct {
 		AccessToken string `json:"access_token"`
+		UserID      any    `json:"user_id"`
 	}
-	if json.Unmarshal(raw, &tokResp) != nil || tokResp.AccessToken == "" {
+	if json.Unmarshal(raw, &shortResp) != nil || shortResp.AccessToken == "" {
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_failed", http.StatusFound)
 		return
 	}
 
-	_, _ = s.connectInstagramInternal(u.ID, u.WorkspaceSlug, u.FullName, "CREATOR", false, tokResp.AccessToken, false)
+	finalToken := shortResp.AccessToken
+	expiryDays := 1
+
+	// Step 2: Upgrade to 60-day Long-Lived Instagram Access Token
+	longURL := fmt.Sprintf("https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=%s&access_token=%s",
+		url.QueryEscape(s.Cfg.MetaAppSecret), url.QueryEscape(shortResp.AccessToken))
+	if longResp, lErr := client.Get(longURL); lErr == nil {
+		defer longResp.Body.Close()
+		longRaw, _ := io.ReadAll(longResp.Body)
+		var longData struct {
+			AccessToken string `json:"access_token"`
+			ExpiresIn   int    `json:"expires_in"`
+		}
+		if json.Unmarshal(longRaw, &longData) == nil && longData.AccessToken != "" {
+			finalToken = longData.AccessToken
+			if longData.ExpiresIn > 0 {
+				expiryDays = int(math.Max(1, math.Round(float64(longData.ExpiresIn)/86400.0)))
+			} else {
+				expiryDays = 60
+			}
+		}
+	}
+
+	// Step 3: Fetch real Instagram Business/Creator profile
+	igUserID := ""
+	if shortResp.UserID != nil {
+		igUserID = fmt.Sprintf("%v", shortResp.UserID)
+	}
+	igUsername := u.WorkspaceSlug
+	igName := u.FullName
+	igAccountType := "CREATOR"
+	igFollowers := 0
+
+	meURL := fmt.Sprintf("https://graph.instagram.com/v21.0/me?fields=user_id,username,name,account_type,followers_count&access_token=%s",
+		url.QueryEscape(finalToken))
+	if meResp, mErr := client.Get(meURL); mErr == nil {
+		defer meResp.Body.Close()
+		meRaw, _ := io.ReadAll(meResp.Body)
+		var meData struct {
+			ID             string `json:"id"`
+			UserID         string `json:"user_id"`
+			Username       string `json:"username"`
+			Name           string `json:"name"`
+			AccountType    string `json:"account_type"`
+			FollowersCount int    `json:"followers_count"`
+		}
+		if json.Unmarshal(meRaw, &meData) == nil {
+			if meData.UserID != "" {
+				igUserID = meData.UserID
+			} else if meData.ID != "" {
+				igUserID = meData.ID
+			}
+			if meData.Username != "" {
+				igUsername = meData.Username
+			}
+			if meData.Name != "" {
+				igName = meData.Name
+			}
+			if strings.EqualFold(meData.AccountType, "BUSINESS") {
+				igAccountType = "BUSINESS"
+			}
+			igFollowers = meData.FollowersCount
+		}
+	}
+
+	_, _ = s.connectInstagramWithMeta(u.ID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, igFollowers, expiryDays)
 	http.SetCookie(w, &http.Cookie{Name: "animora_ig_oauth_state", Value: "", Path: "/", MaxAge: -1})
-	http.Redirect(w, r, "/dashboard/integrations", http.StatusFound)
+	http.Redirect(w, r, "/dashboard/integrations?ig_connected=1", http.StatusFound)
 }
 
 func (s *Server) HandleGenerateCaption(w http.ResponseWriter, r *http.Request) {
@@ -845,6 +944,64 @@ func (s *Server) HandlePublishInstagram(w http.ResponseWriter, r *http.Request) 
 	mediaID := "ig_med_" + mHex
 	permalink := fmt.Sprintf("https://www.instagram.com/reel/ANM%s/", strings.ToUpper(codeHex))
 
+	if !sbMode {
+		// LIVE INSTAGRAM GRAPH API v21.0 REELS PUBLISH
+		var encToken, igUserID string
+		tokErr := s.DB.QueryRow(`
+			SELECT encrypted_token, ig_user_id
+			FROM social_accounts
+			WHERE user_id = ? AND platform = 'instagram' AND status = 'active'
+			ORDER BY rowid DESC LIMIT 1`, u.ID).Scan(&encToken, &igUserID)
+		if tokErr != nil || encToken == "" || igUserID == "" {
+			writeError(w, http.StatusBadRequest, "Connected Instagram account is missing credentials. Please reconnect Instagram.")
+			return
+		}
+		plainToken, decErr := security.DecryptAESGCM(encToken, s.Cfg.VaultEncryptionSecret)
+		if decErr != nil || plainToken == "" {
+			writeError(w, http.StatusInternalServerError, "Failed to decrypt Instagram access token.")
+			return
+		}
+
+		mp4Path, mp4Err := s.resolveProjectRenderedMP4Path(u.ID, proj.ID)
+		if mp4Err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"code":  "RENDER_REQUIRED",
+				"error": mp4Err.Error(),
+			})
+			return
+		}
+
+		publicVideoURL, upErr := s.uploadMP4ToCloudinary(mp4Path, "reel_"+proj.ID+"_"+spHex)
+		if upErr != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"code":  "CLOUDINARY_UPLOAD_FAILED",
+				"error": fmt.Sprintf("Failed to stage MP4 on Cloudinary for Instagram Reels: %v", upErr),
+			})
+			return
+		}
+
+		fullCaption := caption
+		if hashtagsStr != "" && !strings.Contains(fullCaption, hashtagsStr) {
+			fullCaption = fullCaption + "\n\n" + hashtagsStr
+		}
+
+		realContID, realMediaID, realPermalink, igErr := publishReelToInstagramGraph(igUserID, plainToken, publicVideoURL, fullCaption)
+		if igErr != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"code":  "IG_LIVE_PUBLISH_FAILED",
+				"error": igErr.Error(),
+			})
+			return
+		}
+		contID = realContID
+		mediaID = realMediaID
+		if realPermalink != "" {
+			permalink = realPermalink
+		} else {
+			permalink = "https://www.instagram.com/" + strings.TrimPrefix(handleStr, "@") + "/reels/"
+		}
+	}
+
 	_, err = s.DB.Exec(`
 		INSERT INTO scheduled_posts (
 			id, user_id, project_id, render_id, ig_handle, caption, hashtags,
@@ -897,4 +1054,115 @@ func parseFlexibleISO(val string) (time.Time, error) {
 		}
 	}
 	return time.Time{}, fmt.Errorf("invalid timestamp")
+}
+
+func publishReelToInstagramGraph(igUserID, accessToken, videoURL, caption string) (containerID, mediaID, permalink string, err error) {
+	client := &http.Client{Timeout: 30 * time.Second}
+
+	// Step 1: Create Reels media container
+	createForm := url.Values{}
+	createForm.Set("media_type", "REELS")
+	createForm.Set("video_url", videoURL)
+	createForm.Set("caption", caption)
+	createForm.Set("share_to_feed", "true")
+	createForm.Set("access_token", accessToken)
+
+	createEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s/media", url.PathEscape(igUserID))
+	cResp, cErr := client.PostForm(createEndpoint, createForm)
+	if cErr != nil {
+		return "", "", "", fmt.Errorf("failed to create Instagram Reels container: %w", cErr)
+	}
+	defer cResp.Body.Close()
+	cRaw, _ := io.ReadAll(cResp.Body)
+	var cData struct {
+		ID    string `json:"id"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(cRaw, &cData)
+	if cResp.StatusCode >= 300 || cData.ID == "" {
+		msg := strings.TrimSpace(string(cRaw))
+		if cData.Error != nil && cData.Error.Message != "" {
+			msg = cData.Error.Message
+		}
+		return "", "", "", fmt.Errorf("Instagram rejected Reels container creation: %s", msg)
+	}
+	containerID = cData.ID
+
+	// Step 2: Poll container processing status until FINISHED
+	statusEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s?fields=status_code,status&access_token=%s",
+		url.PathEscape(containerID), url.QueryEscape(accessToken))
+	ready := false
+	for attempt := 0; attempt < 45; attempt++ {
+		time.Sleep(3 * time.Second)
+		sResp, sErr := client.Get(statusEndpoint)
+		if sErr != nil {
+			continue
+		}
+		sRaw, _ := io.ReadAll(sResp.Body)
+		_ = sResp.Body.Close()
+		var sData struct {
+			StatusCode string `json:"status_code"`
+			Status     string `json:"status"`
+		}
+		if json.Unmarshal(sRaw, &sData) == nil {
+			switch strings.ToUpper(sData.StatusCode) {
+			case "FINISHED", "PUBLISHED":
+				ready = true
+			case "ERROR", "EXPIRED":
+				return containerID, "", "", fmt.Errorf("Instagram video processing failed (%s: %s)", sData.StatusCode, sData.Status)
+			}
+		}
+		if ready {
+			break
+		}
+	}
+	if !ready {
+		return containerID, "", "", fmt.Errorf("Instagram video processing timed out — container %s did not finish in time", containerID)
+	}
+
+	// Step 3: Publish the finished Reels container
+	pubForm := url.Values{}
+	pubForm.Set("creation_id", containerID)
+	pubForm.Set("access_token", accessToken)
+
+	pubEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s/media_publish", url.PathEscape(igUserID))
+	pResp, pErr := client.PostForm(pubEndpoint, pubForm)
+	if pErr != nil {
+		return containerID, "", "", fmt.Errorf("failed to publish Instagram Reels container: %w", pErr)
+	}
+	defer pResp.Body.Close()
+	pRaw, _ := io.ReadAll(pResp.Body)
+	var pData struct {
+		ID    string `json:"id"`
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.Unmarshal(pRaw, &pData)
+	if pResp.StatusCode >= 300 || pData.ID == "" {
+		msg := strings.TrimSpace(string(pRaw))
+		if pData.Error != nil && pData.Error.Message != "" {
+			msg = pData.Error.Message
+		}
+		return containerID, "", "", fmt.Errorf("Instagram media_publish failed: %s", msg)
+	}
+	mediaID = pData.ID
+
+	// Step 4: Fetch live permalink
+	linkEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s?fields=permalink&access_token=%s",
+		url.PathEscape(mediaID), url.QueryEscape(accessToken))
+	if lResp, lErr := client.Get(linkEndpoint); lErr == nil {
+		defer lResp.Body.Close()
+		lRaw, _ := io.ReadAll(lResp.Body)
+		var lData struct {
+			Permalink string `json:"permalink"`
+		}
+		if json.Unmarshal(lRaw, &lData) == nil && lData.Permalink != "" {
+			permalink = lData.Permalink
+		}
+	}
+
+	return containerID, mediaID, permalink, nil
 }

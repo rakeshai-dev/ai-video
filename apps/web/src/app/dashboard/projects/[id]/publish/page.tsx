@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
 import RenderPublishClient from "@/components/RenderPublishClient";
+import YouTubePublishPanel from "@/components/YouTubePublishPanel";
 import { getCurrentUser } from "@/lib/auth";
 import { getMemberInstagramAccount } from "@/lib/instagram";
 import { getUserProjectById } from "@/lib/projects";
@@ -61,6 +62,12 @@ export default async function ProjectPublishPage({
         userHandle={cleanHandle}
         instagramConnected={user.instagramConnected}
         initialIgAccount={igAccount}
+      />
+      <YouTubePublishPanel
+        projectId={project.id}
+        defaultTitle={project.title}
+        defaultDescription={`${project.title}\n\n#Shorts #AnimoraStudio`}
+        hasRenderedMp4={Boolean(project.mp4Path || latestRender?.status === "completed")}
       />
     </DashboardShell>
   );

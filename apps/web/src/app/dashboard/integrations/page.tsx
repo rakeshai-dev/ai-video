@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
 import InstagramConnectClient from "@/components/InstagramConnectClient";
+import YouTubeConnectCard from "@/components/YouTubeConnectCard";
 import { getCurrentUser } from "@/lib/auth";
 import { isRealApiKey } from "@/lib/ai-generator";
 import {
@@ -29,9 +30,10 @@ export default async function InstagramIntegrationsPage() {
   return (
     <DashboardShell
       user={user}
-      title="Instagram Connect & Security Vault"
-      subtitle="Per-member isolated Meta Graph API v21.0 OAuth 2.0 & AES-256-GCM token vault"
+      title="YouTube & Instagram Integrations"
+      subtitle="Connect your real YouTube Channel (Shorts) and Instagram Creator/Business account (Reels)"
     >
+      <YouTubeConnectCard />
       <InstagramConnectClient
         initialAccount={account}
         initialDispatches={recentDispatches}
