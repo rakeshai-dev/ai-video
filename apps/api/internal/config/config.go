@@ -16,6 +16,7 @@ type Config struct {
 	DBPath                string
 	RendersDir            string
 	GeminiAPIKey          string
+	NvidiaAPIKey          string
 	GroqAPIKey            string
 	ElevenLabsAPIKey      string
 	MetaAppID             string
@@ -66,6 +67,7 @@ func Load() *Config {
 		DBPath:                dbPath,
 		RendersDir:            rendersDir,
 		GeminiAPIKey:          os.Getenv("GEMINI_API_KEY"),
+		NvidiaAPIKey:          os.Getenv("NVIDIA_API_KEY"),
 		GroqAPIKey:            os.Getenv("GROQ_API_KEY"),
 		ElevenLabsAPIKey:      os.Getenv("ELEVENLABS_API_KEY"),
 		MetaAppID:             os.Getenv("META_APP_ID"),

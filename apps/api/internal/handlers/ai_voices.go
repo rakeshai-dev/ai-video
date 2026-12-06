@@ -305,7 +305,14 @@ func (s *Server) generateBrainstormIdeas(userID, topic, primaryTemplate string, 
 		}
 	}
 
-	// Tier 2: Groq Llama 3.3 70B if real API key is configured (env or BYOK vault)
+	// Tier 2: NVIDIA NIM (`minimaxai/minimax-m3.1-flash`) if NVIDIA_API_KEY is configured
+	if config.IsRealAPIKey(s.Cfg.NvidiaAPIKey) {
+		if ideas, err := callNvidiaBrainstorm(s.Cfg.NvidiaAPIKey, topic, primaryTemplate, durationSec, isHindi); err == nil && len(ideas) >= 3 {
+			return ideas, "nvidia-nim-minimax-m3.1-flash"
+		}
+	}
+
+	// Tier 3: Groq Llama 3.3 70B if real API key is configured (env or BYOK vault)
 	if config.IsRealAPIKey(groqKey) {
 		if ideas, err := callGroqBrainstorm(groqKey, topic, primaryTemplate, durationSec); err == nil && len(ideas) >= 3 {
 			return ideas, "groq-llama-3.3-70b"
@@ -508,10 +515,10 @@ func callGeminiBrainstorm(apiKey, topic, tpl string, durationSec int, isHindi bo
 		defaultVoice = "hi-IN-MadhurNeural"
 	}
 
-	prompt := fmt.Sprintf(`Generate exactly 4 distinct, vivid video story/explainer concepts as a JSON array for user prompt: %q.
+	prompt := fmt.Sprintf(`Generate exactly 5 distinct, vivid video story/explainer concepts as a JSON array for user prompt: %q.
 %s
 Each JSON object in the array MUST have exact keys:
-- "id": "idea_1" .. "idea_4"
+- "id": "idea_1" .. "idea_5"
 - "badge": short uppercase style tag (e.g. "DRAMATIC STORY ARC", "COMEDY TWIST", "STEP-BY-STEP VISUAL", "3D ADVENTURE")
 - "title": catchy specific title directly about %q
 - "hookLine": gripping 1-sentence opening spoken hook
@@ -688,6 +695,13 @@ Return valid JSON only.`, targetCount, title, topicPrompt, hookLine, langInstruc
 		}
 	}
 
+	if len(drafts) == 0 && config.IsRealAPIKey(s.Cfg.NvidiaAPIKey) {
+		if d, err := callNvidiaStoryboard(s.Cfg.NvidiaAPIKey, prompt); err == nil && len(d) >= 3 {
+			drafts = d
+			provider = "nvidia-nim-minimax-m3.1-flash"
+		}
+	}
+
 	if len(drafts) == 0 && config.IsRealAPIKey(groqKey) {
 		if d, err := callGroqStoryboard(groqKey, prompt); err == nil && len(d) >= 3 {
 			drafts = d
@@ -783,6 +797,130 @@ func callGeminiStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
 		}
 	}
 	return nil, fmt.Errorf("gemini storyboard unavailable")
+}
+
+func stripJSONFences(raw string) string {
+	s := strings.TrimSpace(raw)
+	if strings.HasPrefix(s, "```") {
+		if idx := strings.Index(s, "\n"); idx != -1 {
+			s = s[idx+1:]
+		}
+		if end := strings.LastIndex(s, "```"); end != -1 {
+			s = s[:end]
+		}
+	}
+	return strings.TrimSpace(s)
+}
+
+func callNvidiaBrainstorm(apiKey, topic, tpl string, durationSec int, isHindi bool) ([]BrainstormIdea, error) {
+	langRule := "Write title and hookLine in punchy English, and visualConcept as a clear Scene 1 -> Scene 2 -> Scene 3 -> Scene 4 visual plan."
+	defaultVoice := "JBFqnCBsd6RMkjVDRZzb"
+	if isHindi {
+		langRule = "Write title and hookLine in natural Hindi (Devanagari script), and visualConcept as a clear Scene 1 -> Scene 2 -> Scene 3 -> Scene 4 visual plan."
+		defaultVoice = "hi-IN-MadhurNeural"
+	}
+	prompt := fmt.Sprintf(`Return a raw JSON object {"ideas":[...]} with exactly 5 distinct video story concepts for: %q.
+%s
+Each item must have keys: id ("idea_1".."idea_5"), badge, title, hookLine, visualConcept, recommendedTemplate (%q), recommendedDurationSec (%d), recommendedVoiceId (%q).
+Return valid JSON only with no markdown fences.`, topic, langRule, tpl, durationSec, defaultVoice)
+
+	reqBody, _ := json.Marshal(map[string]any{
+		"model": "minimaxai/minimax-m3.1-flash",
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt},
+		},
+		"temperature": 0.4,
+		"max_tokens":  1600,
+	})
+	req, _ := http.NewRequest("POST", "https://integrate.api.nvidia.com/v1/chat/completions", bytes.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 16 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("nvidia status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(raw, &parsed); err != nil || len(parsed.Choices) == 0 {
+		return nil, fmt.Errorf("empty nvidia brainstorm")
+	}
+	txt := stripJSONFences(parsed.Choices[0].Message.Content)
+	var wrapper struct {
+		Ideas []BrainstormIdea `json:"ideas"`
+	}
+	if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Ideas) > 0 {
+		for i := range wrapper.Ideas {
+			if !isValidTemplate(wrapper.Ideas[i].RecommendedTemplate) {
+				wrapper.Ideas[i].RecommendedTemplate = tpl
+			}
+			if wrapper.Ideas[i].RecommendedDurationSec == 0 {
+				wrapper.Ideas[i].RecommendedDurationSec = durationSec
+			}
+		}
+		return wrapper.Ideas, nil
+	}
+	var arr []BrainstormIdea
+	if err := json.Unmarshal([]byte(txt), &arr); err != nil {
+		return nil, err
+	}
+	return arr, nil
+}
+
+func callNvidiaStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
+	reqBody, _ := json.Marshal(map[string]any{
+		"model": "minimaxai/minimax-m3.1-flash",
+		"messages": []map[string]string{
+			{"role": "user", "content": prompt + "\nReturn valid JSON only with no markdown fences."},
+		},
+		"temperature": 0.35,
+		"max_tokens":  2400,
+	})
+	req, _ := http.NewRequest("POST", "https://integrate.api.nvidia.com/v1/chat/completions", bytes.NewReader(reqBody))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("Content-Type", "application/json")
+	client := &http.Client{Timeout: 20 * time.Second}
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("nvidia storyboard status %d", resp.StatusCode)
+	}
+	raw, _ := io.ReadAll(resp.Body)
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if json.Unmarshal(raw, &parsed) != nil || len(parsed.Choices) == 0 {
+		return nil, fmt.Errorf("empty nvidia storyboard")
+	}
+	txt := stripJSONFences(parsed.Choices[0].Message.Content)
+	var wrapper struct {
+		Scenes []llmSceneDraft `json:"scenes"`
+	}
+	if json.Unmarshal([]byte(txt), &wrapper) == nil && len(wrapper.Scenes) > 0 {
+		return wrapper.Scenes, nil
+	}
+	var arr []llmSceneDraft
+	if err := json.Unmarshal([]byte(txt), &arr); err != nil {
+		return nil, err
+	}
+	return arr, nil
 }
 
 func callGroqStoryboard(apiKey, prompt string) ([]llmSceneDraft, error) {
