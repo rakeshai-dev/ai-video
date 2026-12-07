@@ -65,7 +65,7 @@ func (s *Server) setSessionCookie(w http.ResponseWriter, rawToken string, expire
 		Expires:  expiresAt,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.Cfg.Env == "production",
+		Secure:   strings.HasPrefix(strings.ToLower(s.Cfg.AppURL), "https://"),
 	})
 }
 

@@ -564,7 +564,7 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 		MaxAge:   600,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.Cfg.Env == "production",
+		Secure:   strings.HasPrefix(strings.ToLower(origin), "https://"),
 	})
 
 	http.Redirect(w, r, "https://www.instagram.com/oauth/authorize?"+q.Encode(), http.StatusFound)
@@ -624,8 +624,16 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	var shortResp struct {
 		AccessToken string `json:"access_token"`
 		UserID      any    `json:"user_id"`
+		Data        []struct {
+			AccessToken string `json:"access_token"`
+			UserID      any    `json:"user_id"`
+		} `json:"data"`
 	}
-	if json.Unmarshal(raw, &shortResp) != nil || shortResp.AccessToken == "" {
+	if err := json.Unmarshal(raw, &shortResp); err == nil && shortResp.AccessToken == "" && len(shortResp.Data) > 0 {
+		shortResp.AccessToken = shortResp.Data[0].AccessToken
+		shortResp.UserID = shortResp.Data[0].UserID
+	}
+	if shortResp.AccessToken == "" {
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_failed", http.StatusFound)
 		return
 	}

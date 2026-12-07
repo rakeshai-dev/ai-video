@@ -193,7 +193,7 @@ func (s *Server) HandleYouTubeOAuthStart(w http.ResponseWriter, r *http.Request)
 		MaxAge:   600,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   s.Cfg.Env == "production",
+		Secure:   strings.HasPrefix(strings.ToLower(origin), "https://"),
 	})
 
 	http.Redirect(w, r, "https://accounts.google.com/o/oauth2/v2/auth?"+q.Encode(), http.StatusFound)
@@ -302,6 +302,11 @@ func (s *Server) HandleYouTubeOAuthCallback(w http.ResponseWriter, r *http.Reque
 	encRefresh := ""
 	if tokResp.RefreshToken != "" {
 		encRefresh, _ = security.EncryptAESGCM(tokResp.RefreshToken, s.Cfg.VaultEncryptionSecret)
+	} else {
+		// Preserve previously stored refresh token if Google omitted it on reconnect
+		var prevRefresh sql.NullString
+		_ = s.DB.QueryRow(`SELECT encrypted_refresh_token FROM youtube_accounts WHERE user_id = ? AND encrypted_refresh_token != '' ORDER BY rowid DESC LIMIT 1`, u.ID).Scan(&prevRefresh)
+		encRefresh = prevRefresh.String
 	}
 
 	now := time.Now().UTC()

@@ -219,7 +219,7 @@ func (s *Server) HandleMCP(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 
-	case "notifications/initialized":
+	case "notifications/initialized", "notifications/cancelled":
 		w.WriteHeader(http.StatusAccepted)
 		return
 

@@ -145,6 +145,9 @@ func resolveRepoRoot(start string) string {
 		if _, err := os.Stat(filepath.Join(cur, "PROJECT_STATUS.md")); err == nil {
 			return cur
 		}
+		if _, err := os.Stat(filepath.Join(cur, "packages", "video-engine", "package.json")); err == nil {
+			return cur
+		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
 			break

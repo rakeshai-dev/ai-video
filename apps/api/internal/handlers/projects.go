@@ -1543,6 +1543,7 @@ func (s *Server) HandleUpdateScene(w http.ResponseWriter, r *http.Request) {
 		SceneType        *string        `json:"sceneType"`
 		OnScreenHeadline *string        `json:"onScreenHeadline"`
 		NarrationText    *string        `json:"narrationText"`
+		VisualPrompt     *string        `json:"visualPrompt"`
 		DurationMs       *int           `json:"durationMs"`
 		ImageURL         *string        `json:"imageUrl"`
 		AnimationProps   map[string]any `json:"animationProps"`
@@ -1615,6 +1616,9 @@ func (s *Server) HandleUpdateScene(w http.ResponseWriter, r *http.Request) {
 	cur.DurationMs = nextDur
 	cur.AnimationProps = nextProps
 	cur.WordTimestamps = nextWords
+	if patch.VisualPrompt != nil {
+		cur.VisualPrompt = strings.TrimSpace(*patch.VisualPrompt)
+	}
 	if patch.ImageURL != nil {
 		cur.ImageURL = strings.TrimSpace(*patch.ImageURL)
 	}

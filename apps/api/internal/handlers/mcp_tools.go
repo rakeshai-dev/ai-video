@@ -146,7 +146,7 @@ func mcpToolCatalog() []mcpToolDefinition {
 				"properties": map[string]any{
 					"title": map[string]any{
 						"type":        "string",
-						"minLength":   2,
+						"minLength":   3,
 						"maxLength":   160,
 						"description": "Project title.",
 					},
@@ -699,9 +699,14 @@ func (s *Server) dispatchMCPTool(r *http.Request, name string, args map[string]a
 		if projID == "" {
 			return mcpErrorResult("projectId is required.")
 		}
-		// Duplicate-render guard: block starting a second render if one is already active
+		// Duplicate-render guard: block starting a second render only if one is actively running in memory
 		if latest := s.getLatestRenderForProject(u.ID, projID); latest != nil && (latest.Status == "queued" || latest.Status == "rendering") {
-			return mcpErrorResult(fmt.Sprintf("A render (%s) is already %s (%d%%). Poll get_render_status instead of starting a duplicate render.", latest.ID, latest.Status, latest.ProgressPct))
+			s.renderMu.Lock()
+			running := s.activeRenders[latest.ID]
+			s.renderMu.Unlock()
+			if running {
+				return mcpErrorResult(fmt.Sprintf("A render (%s) is already %s (%d%%). Poll get_render_status instead of starting a duplicate render.", latest.ID, latest.Status, latest.ProgressPct))
+			}
 		}
 		reqBody := map[string]any{
 			"aspectRatio": argString(args, "aspectRatio"),
@@ -797,12 +802,14 @@ func (s *Server) dispatchMCPTool(r *http.Request, name string, args map[string]a
 			}
 		}
 		reqBody := map[string]any{
-			"projectId":    projID,
-			"caption":      caption,
-			"hashtags":     argStringSlice(args, "hashtags"),
-			"mode":         mode,
-			"scheduledFor": argString(args, "scheduledFor"),
-			"timezone":     argString(args, "timezone"),
+			"projectId": projID,
+			"caption":   caption,
+			"hashtags":  argStringSlice(args, "hashtags"),
+			"mode":      mode,
+			"timezone":  argString(args, "timezone"),
+		}
+		if sf := argString(args, "scheduledFor"); sf != "" {
+			reqBody["scheduledFor"] = sf
 		}
 		statusCode, payload, err := s.invokeInternalHandler(r, s.HandlePublishInstagram, http.MethodPost, "/api/v1/publish/instagram", nil, reqBody)
 		if err != nil || statusCode >= 400 {
