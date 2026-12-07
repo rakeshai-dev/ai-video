@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"net/url"
@@ -545,8 +546,10 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 	}
 
 	state, _ := security.RandomHex(20)
+	savePendingOAuthState(state, "instagram", u)
 	origin := strings.TrimRight(s.Cfg.AppURL, "/")
 	redirectURI := origin + "/api/v1/instagram/oauth/callback"
+	log.Printf("[instagram-oauth] START user=%s redirect_uri=%s", u.ID, redirectURI)
 
 	q := url.Values{}
 	q.Set("enable_fb_login", "0")
@@ -561,7 +564,7 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 		Name:     "animora_ig_oauth_state",
 		Value:    state,
 		Path:     "/",
-		MaxAge:   600,
+		MaxAge:   900,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
 		Secure:   strings.HasPrefix(strings.ToLower(origin), "https://"),
@@ -571,26 +574,44 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Request) {
-	u, _ := middleware.ResolveAuthenticatedUser(s.DB, r)
-	if u == nil {
-		http.Redirect(w, r, "/login", http.StatusFound)
-		return
-	}
-
 	if errParam := r.URL.Query().Get("error"); errParam != "" {
+		log.Printf("[instagram-oauth] CALLBACK provider error=%s reason=%s", errParam, r.URL.Query().Get("error_reason"))
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error="+url.QueryEscape(errParam), http.StatusFound)
 		return
 	}
 
 	code := strings.TrimSuffix(r.URL.Query().Get("code"), "#_")
 	state := r.URL.Query().Get("state")
-	stateCookie, _ := r.Cookie("animora_ig_oauth_state")
-	storedState := ""
-	if stateCookie != nil {
-		storedState = stateCookie.Value
+	pending, hasPending := consumePendingOAuthState(state, "instagram")
+
+	u, _ := middleware.ResolveAuthenticatedUser(s.DB, r)
+	userID := ""
+	userFullName := ""
+	userSlug := "animora_creator"
+	if u != nil {
+		userID = u.ID
+		userFullName = u.FullName
+		userSlug = u.WorkspaceSlug
+	} else if hasPending {
+		userID = pending.UserID
+		userFullName = pending.FullName
+		if pending.WorkspaceSlug != "" {
+			userSlug = pending.WorkspaceSlug
+		}
+	} else {
+		log.Printf("[instagram-oauth] CALLBACK unauthenticated and no pending state")
+		http.Redirect(w, r, "/login", http.StatusFound)
+		return
 	}
 
-	if code == "" || state == "" || storedState == "" || !security.TimingSafeEqual(state, storedState) {
+	stateValid := hasPending
+	if !stateValid {
+		if stateCookie, err := r.Cookie("animora_ig_oauth_state"); err == nil && stateCookie != nil && state != "" {
+			stateValid = security.TimingSafeEqual(state, stateCookie.Value)
+		}
+	}
+	if code == "" || state == "" || !stateValid {
+		log.Printf("[instagram-oauth] CALLBACK invalid state/code user=%s hasCode=%v stateValid=%v", userID, code != "", stateValid)
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error=invalid_oauth_state", http.StatusFound)
 		return
 	}
@@ -615,6 +636,7 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 
 	resp, err := client.PostForm("https://api.instagram.com/oauth/access_token", form)
 	if err != nil {
+		log.Printf("[instagram-oauth] CALLBACK token exchange network err=%v", err)
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_network_error", http.StatusFound)
 		return
 	}
@@ -622,9 +644,11 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	raw, _ := io.ReadAll(resp.Body)
 
 	var shortResp struct {
-		AccessToken string `json:"access_token"`
-		UserID      any    `json:"user_id"`
-		Data        []struct {
+		AccessToken  string `json:"access_token"`
+		UserID       any    `json:"user_id"`
+		ErrorType    string `json:"error_type"`
+		ErrorMessage string `json:"error_message"`
+		Data         []struct {
 			AccessToken string `json:"access_token"`
 			UserID      any    `json:"user_id"`
 		} `json:"data"`
@@ -634,7 +658,12 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 		shortResp.UserID = shortResp.Data[0].UserID
 	}
 	if shortResp.AccessToken == "" {
-		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_failed", http.StatusFound)
+		log.Printf("[instagram-oauth] CALLBACK token exchange failed status=%d type=%s msg=%s", resp.StatusCode, shortResp.ErrorType, shortResp.ErrorMessage)
+		errTag := "oauth_exchange_failed"
+		if shortResp.ErrorMessage != "" {
+			errTag = shortResp.ErrorMessage
+		}
+		http.Redirect(w, r, "/dashboard/integrations?oauth_error="+url.QueryEscape(errTag), http.StatusFound)
 		return
 	}
 
@@ -666,8 +695,8 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	if shortResp.UserID != nil {
 		igUserID = fmt.Sprintf("%v", shortResp.UserID)
 	}
-	igUsername := u.WorkspaceSlug
-	igName := u.FullName
+	igUsername := userSlug
+	igName := userFullName
 	igAccountType := "CREATOR"
 	igFollowers := 0
 
@@ -703,7 +732,8 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	_, _ = s.connectInstagramWithMeta(u.ID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, igFollowers, expiryDays)
+	_, _ = s.connectInstagramWithMeta(userID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, igFollowers, expiryDays)
+	log.Printf("[instagram-oauth] CONNECTED user=%s handle=@%s ig_user_id=%s", userID, igUsername, igUserID)
 	http.SetCookie(w, &http.Cookie{Name: "animora_ig_oauth_state", Value: "", Path: "/", MaxAge: -1})
 	http.Redirect(w, r, "/dashboard/integrations?ig_connected=1", http.StatusFound)
 }

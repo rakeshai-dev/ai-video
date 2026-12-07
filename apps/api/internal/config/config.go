@@ -164,6 +164,10 @@ func loadDotEnvFile(path string) {
 	}
 	defer f.Close()
 
+	// Collect values from this file (later lines in the same file override earlier lines),
+	// then apply only keys not already defined in the OS environment or an earlier higher-priority .env file.
+	parsed := map[string]string{}
+	order := []string{}
 	scanner := bufio.NewScanner(f)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -177,8 +181,16 @@ func loadDotEnvFile(path string) {
 		key := strings.TrimSpace(line[:idx])
 		val := strings.TrimSpace(line[idx+1:])
 		val = strings.Trim(val, `"'`)
-		if _, exists := os.LookupEnv(key); !exists && key != "" {
-			_ = os.Setenv(key, val)
+		if key != "" {
+			if _, seen := parsed[key]; !seen {
+				order = append(order, key)
+			}
+			parsed[key] = val
+		}
+	}
+	for _, key := range order {
+		if _, exists := os.LookupEnv(key); !exists {
+			_ = os.Setenv(key, parsed[key])
 		}
 	}
 }

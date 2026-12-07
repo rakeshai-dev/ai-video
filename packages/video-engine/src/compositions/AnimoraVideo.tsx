@@ -86,11 +86,11 @@ const SingleSceneView: React.FC<{
         }}
       />
 
-      {/* Top Header Zone: Scene Progress & Headline */}
+      {/* Top Header Zone: Clean Broadcast Headline (no Scene 1/2/3 debug labels) */}
       <div
         style={{
           position: "absolute",
-          top: isVertical ? 82 : 36,
+          top: isVertical ? 88 : 40,
           left: isVertical ? 64 : 80,
           right: isVertical ? 64 : 80,
           display: "flex",
@@ -103,40 +103,17 @@ const SingleSceneView: React.FC<{
       >
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            marginBottom: 14,
-          }}
-        >
-          <span
-            style={{
-              padding: "6px 20px",
-              borderRadius: 999,
-              backgroundColor: project.brand_kit.primary_color || "#6366F1",
-              color: "#FFFFFF",
-              fontSize: isVertical ? 22 : 20,
-              fontWeight: 800,
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
-            }}
-          >
-            Scene {sceneIndex + 1} of {totalScenes} •{" "}
-            {scene.scene_type.replace("_", " ")}
-          </span>
-        </div>
-
-        <div
-          style={{
             fontSize: isVertical ? 46 : 40,
             fontWeight: 900,
             color: "#FFFFFF",
             textAlign: "center",
             lineHeight: 1.18,
-            textShadow: "0 4px 18px rgba(0, 0, 0, 0.5)",
+            textShadow: "0 4px 18px rgba(0, 0, 0, 0.55)",
           }}
         >
-          {scene.on_screen_headline}
+          {(scene.on_screen_headline || "")
+            .replace(/^\s*(?:scene\s*\d+\s*[:\-–—.]\s*|\d+\s*[.)\-–—]\s*)/i, "")
+            .trim()}
         </div>
       </div>
 

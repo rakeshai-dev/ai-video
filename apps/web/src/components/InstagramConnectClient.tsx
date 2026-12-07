@@ -377,6 +377,18 @@ export default function InstagramConnectClient({
                 </div>
 
                 <div className="flex sm:flex-col items-center sm:items-end gap-2 shrink-0">
+                  {metaOAuthConfigured && (
+                    <a
+                      href="/api/v1/instagram/oauth/start"
+                      className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-[#F59E0B] via-[#FF4F28] to-[#EC4899] hover:opacity-95 font-display font-bold text-xs text-white inline-flex items-center gap-1.5 shadow-[0_0_20px_rgba(236,72,153,0.28)]"
+                    >
+                      <span>
+                        {account.sandboxMode
+                          ? "Connect Real Instagram (OAuth) →"
+                          : "Reconnect Live Instagram →"}
+                      </span>
+                    </a>
+                  )}
                   <button
                     type="button"
                     onClick={() => {
