@@ -53,6 +53,13 @@ func main() {
 		})
 	})
 
+	// MCP Streamable HTTP Server (public metadata + authenticated JSON-RPC 2.0 endpoint)
+	r.Get("/mcp/info", srv.HandleMCPInfo)
+	r.Group(func(mcpPriv chi.Router) {
+		mcpPriv.Use(middleware.RequireAuth(conn))
+		mcpPriv.Post("/mcp", srv.HandleMCP)
+	})
+
 	r.Route("/api/v1", func(api chi.Router) {
 		// Public endpoints
 		api.Get("/health", srv.HandleHealth)
@@ -79,6 +86,9 @@ func main() {
 		// Protected Tenant-Isolated Endpoints (`animora_session` cookie OR `Bearer ak_live_...`)
 		api.Group(func(priv chi.Router) {
 			priv.Use(middleware.RequireAuth(conn))
+
+			// MCP Streamable HTTP endpoint under /api/v1/mcp as well
+			priv.Post("/mcp", srv.HandleMCP)
 
 			// F-05 AI Brainstorm & Voices
 			priv.Post("/ai/brainstorm", srv.HandleBrainstorm)

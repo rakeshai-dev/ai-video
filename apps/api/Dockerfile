@@ -24,7 +24,6 @@ COPY --from=go-builder /animora-api /workspace/apps/api/bin/animora-api
 RUN mkdir -p /workspace/apps/web/data/renders
 
 ENV GO_ENV=production
-ENV GO_API_PORT=8080
 ENV ANIMORA_DB_PATH=/workspace/apps/web/data/animora-studio.sqlite
 EXPOSE 8080
 
