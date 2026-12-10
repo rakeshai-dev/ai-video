@@ -3,7 +3,11 @@ export type SceneType =
   | "diagram_flow"
   | "split_comparison"
   | "stat_counter"
-  | "illustrated_motion";
+  | "illustrated_motion"
+  | "character_explainer"
+  | "cartoon_story"
+  | "cartoon_3d"
+  | "cinematic_cartoon";
 
 export type SubtitleStyle =
   | "karaoke_highlight"
@@ -96,12 +100,126 @@ export interface IllustratedMotionProps {
   illustration_theme?: string;
 }
 
+// Template 6: 2D Rigged Talking Character + Live Explainer Board
+export interface ExplainerBoardStep {
+  badge: string;
+  title: string;
+  detail: string;
+  icon: string;
+  accent_hex?: string;
+}
+
+export interface CharacterExplainerProps {
+  character_variant?: "sheru_bhai" | "professor_lion";
+  prop_type: "chai" | "dumbbell" | "coin" | "crown";
+  expression?: "confident" | "excited" | "wise";
+  board_title: string;
+  speech_bubble: string;
+  steps: ExplainerBoardStep[];
+}
+
+// Template 7: Dynamic Multi-Character 2D Cartoon Story Stage
+export type CartoonSpecies =
+  | "lion"
+  | "lion_rival"
+  | "cat"
+  | "donkey"
+  | "monkey"
+  | "elephant"
+  | "fox";
+
+export type CartoonAction =
+  | "fight_left"
+  | "fight_right"
+  | "record_phone"
+  | "laugh_point"
+  | "upload_viral"
+  | "watch_phone"
+  | "embarrassed"
+  | "celebrate"
+  | "talk";
+
+export interface CartoonActorSpec {
+  species: CartoonSpecies;
+  action: CartoonAction;
+  position: "left" | "center_left" | "center" | "center_right" | "right" | "foreground_left" | "foreground_right";
+  scale?: number;
+  flip_x?: boolean;
+  label?: string;
+}
+
+export interface CartoonStoryProps {
+  environment: "jungle_clearing" | "jungle_bushes" | "treetop_signal" | "forest_crowd" | "sunset_stage";
+  scene_fx?: "brawl_dust" | "phone_rec_overlay" | "viral_upload_waves" | "viral_hearts_stream" | "shock_sweat" | "confetti";
+  story_badge?: string;
+  comic_callout?: string;
+  actors: CartoonActorSpec[];
+}
+
+// Template 8: Real Three.js 3D WebGL CGI Cartoon Engine (Stand By Me Doraemon / Pixar 3D Style)
+export type Character3DRole =
+  | "robot_cat"
+  | "kid_boy"
+  | "girl_friend"
+  | "bully_kid"
+  | "lion_3d"
+  | "cat_3d"
+  | "donkey_3d";
+
+export type Action3DType =
+  | "talk_wave"
+  | "panic_jump"
+  | "pull_gadget"
+  | "fly_copter"
+  | "walk_happy"
+  | "celebrate_3d"
+  | "fight_3d"
+  | "record_3d";
+
+export interface Actor3DSpec {
+  role: Character3DRole;
+  action: Action3DType;
+  slot: "left" | "center_left" | "center" | "center_right" | "right";
+  has_copter?: boolean;
+}
+
+export interface Cartoon3DProps {
+  world_preset:
+    | "bedroom_3d"
+    | "pocket_magic_3d"
+    | "park_portal_3d"
+    | "sky_flight_3d"
+    | "park_friends_3d"
+    | "sunset_town_3d";
+  camera_rig?: "orbit_smooth" | "dolly_in" | "hero_low_angle" | "sky_tracking";
+  gadget_prop?: "none" | "bamboo_copter" | "anywhere_door" | "time_gadget";
+  callout_3d?: string;
+  actors: Actor3DSpec[];
+}
+
+// Template 9: Cinematic 2-Bone IK Running/Walking Parallax Animated Short Film
+export interface CinematicCartoonProps {
+  shot_type:
+    | "storm_ditch_trapped"
+    | "boy_running_rain"
+    | "river_rope_rescue"
+    | "lantern_standoff"
+    | "mother_elephant_charge"
+    | "sunrise_reunion";
+  weather?: "monsoon_storm" | "misty_night" | "golden_dawn";
+  story_caption?: string;
+}
+
 export type AnyAnimationProps =
   | KidsCountingProps
   | DiagramFlowProps
   | SplitComparisonProps
   | StatCounterProps
-  | IllustratedMotionProps;
+  | IllustratedMotionProps
+  | CharacterExplainerProps
+  | CartoonStoryProps
+  | Cartoon3DProps
+  | CinematicCartoonProps;
 
 export interface SceneData {
   scene_id: string;
@@ -122,6 +240,7 @@ export interface AnimoraProjectPayload {
   title: string;
   category_preset: string;
   aspect_ratio: "9:16" | "16:9";
+  fps?: number;
   brand_kit: BrandKitConfig;
   caption_config: CaptionConfig;
   scenes: SceneData[];

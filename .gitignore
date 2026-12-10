@@ -12,7 +12,15 @@ node_modules/
 .next/
 dist/
 out/
+apps/api/bin/
+*.exe
 *.log
+*.tsbuildinfo
 
-# Rendered Videos
+# Rendered Videos & Local SQLite Databases
 *.mp4
+apps/web/data/
+packages/video-engine/public/audio/rnd_*
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

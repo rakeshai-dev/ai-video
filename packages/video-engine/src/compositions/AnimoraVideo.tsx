@@ -9,6 +9,10 @@ import {
   useVideoConfig,
 } from "remotion";
 import { SubtitleOverlay } from "../subtitles/SubtitleOverlay";
+import { Cartoon3DScene } from "../templates/Cartoon3DScene";
+import { CartoonStoryScene } from "../templates/CartoonStoryScene";
+import { CharacterExplainerScene } from "../templates/CharacterExplainerScene";
+import { CinematicCartoonScene } from "../templates/CinematicCartoonScene";
 import { DiagramFlowScene } from "../templates/DiagramFlowScene";
 import { IllustratedMotionScene } from "../templates/IllustratedMotionScene";
 import { KidsCountingScene } from "../templates/KidsCountingScene";
@@ -16,6 +20,10 @@ import { SplitComparisonScene } from "../templates/SplitComparisonScene";
 import { StatCounterScene } from "../templates/StatCounterScene";
 import {
   AnimoraProjectPayload,
+  Cartoon3DProps,
+  CartoonStoryProps,
+  CharacterExplainerProps,
+  CinematicCartoonProps,
   DiagramFlowProps,
   IllustratedMotionProps,
   KidsCountingProps,
@@ -47,6 +55,13 @@ const SingleSceneView: React.FC<{
       : staticFile(scene.voiceover_url)
     : undefined;
 
+  const resolvedImageUrl = scene.image_url
+    ? scene.image_url.startsWith("http") ||
+      scene.image_url.startsWith("data:")
+      ? scene.image_url
+      : staticFile(scene.image_url.replace(/^\/+/, ""))
+    : undefined;
+
   return (
     <AbsoluteFill
       style={{
@@ -71,11 +86,11 @@ const SingleSceneView: React.FC<{
         }}
       />
 
-      {/* Top Header Zone: Scene Progress & Headline */}
+      {/* Top Header Zone: Clean Broadcast Headline (no Scene 1/2/3 debug labels) */}
       <div
         style={{
           position: "absolute",
-          top: isVertical ? 82 : 36,
+          top: isVertical ? 88 : 40,
           left: isVertical ? 64 : 80,
           right: isVertical ? 64 : 80,
           display: "flex",
@@ -88,40 +103,17 @@ const SingleSceneView: React.FC<{
       >
         <div
           style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 14,
-            marginBottom: 14,
-          }}
-        >
-          <span
-            style={{
-              padding: "6px 20px",
-              borderRadius: 999,
-              backgroundColor: project.brand_kit.primary_color || "#6366F1",
-              color: "#FFFFFF",
-              fontSize: isVertical ? 22 : 20,
-              fontWeight: 800,
-              letterSpacing: "0.04em",
-              textTransform: "uppercase",
-            }}
-          >
-            Scene {sceneIndex + 1} of {totalScenes} •{" "}
-            {scene.scene_type.replace("_", " ")}
-          </span>
-        </div>
-
-        <div
-          style={{
             fontSize: isVertical ? 46 : 40,
             fontWeight: 900,
             color: "#FFFFFF",
             textAlign: "center",
             lineHeight: 1.18,
-            textShadow: "0 4px 18px rgba(0, 0, 0, 0.5)",
+            textShadow: "0 4px 18px rgba(0, 0, 0, 0.55)",
           }}
         >
-          {scene.on_screen_headline}
+          {(scene.on_screen_headline || "")
+            .replace(/^\s*(?:scene\s*\d+\s*[:\-–—.]\s*|\d+\s*[.)\-–—]\s*)/i, "")
+            .trim()}
         </div>
       </div>
 
@@ -167,7 +159,51 @@ const SingleSceneView: React.FC<{
         {scene.scene_type === "illustrated_motion" && (
           <IllustratedMotionScene
             props={scene.animation_props as IllustratedMotionProps}
-            imageUrl={scene.image_url}
+            imageUrl={resolvedImageUrl}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "character_explainer" && (
+          <CharacterExplainerScene
+            props={scene.animation_props as CharacterExplainerProps}
+            wordTimestamps={scene.word_timestamps}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "cartoon_story" && (
+          <CartoonStoryScene
+            props={scene.animation_props as CartoonStoryProps}
+            wordTimestamps={scene.word_timestamps}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "cartoon_3d" && (
+          <Cartoon3DScene
+            props={scene.animation_props as Cartoon3DProps}
+            wordTimestamps={scene.word_timestamps}
+            headline={scene.on_screen_headline}
+            durationMs={scene.duration_ms}
+            isVertical={isVertical}
+            brandKit={project.brand_kit}
+          />
+        )}
+
+        {scene.scene_type === "cinematic_cartoon" && (
+          <CinematicCartoonScene
+            props={scene.animation_props as CinematicCartoonProps}
+            wordTimestamps={scene.word_timestamps}
             headline={scene.on_screen_headline}
             durationMs={scene.duration_ms}
             isVertical={isVertical}
