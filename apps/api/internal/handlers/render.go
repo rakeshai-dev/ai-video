@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -315,12 +316,31 @@ func (s *Server) HandleStartRender(w http.ResponseWriter, r *http.Request) {
 	s.renderMu.Unlock()
 
 	simFail := body.SimulateFailure && s.Cfg.Env != "production"
+	middleware.Metrics.RendersQueued.Add(1)
+	s.renderWG.Add(1)
 	go func() {
+		defer s.renderWG.Done()
 		defer func() {
 			s.renderMu.Lock()
 			delete(s.activeRenders, renderID)
 			s.renderMu.Unlock()
 		}()
+
+		// Bounded concurrency backpressure: wait for a worker slot before spawning Chromium/FFmpeg
+		if len(s.renderSlots) >= cap(s.renderSlots) {
+			s.updateRenderProgress(renderID, 5,
+				fmt.Sprintf("Queued: Waiting for available 1080p render worker (%d/%d busy)...", len(s.renderSlots), cap(s.renderSlots)),
+				fmt.Sprintf("QUEUE_WAIT: All %d worker slots busy — queued cleanly with backpressure", cap(s.renderSlots)),
+			)
+		}
+		s.renderSlots <- struct{}{}
+		middleware.Metrics.RendersQueued.Add(-1)
+		middleware.Metrics.RendersActive.Add(1)
+		defer func() {
+			<-s.renderSlots
+			middleware.Metrics.RendersActive.Add(-1)
+		}()
+
 		s.executeRenderGoroutine(renderID, u.ID, id, aspect, fps, simFail)
 	}()
 
@@ -353,7 +373,38 @@ func (s *Server) updateRenderProgress(renderID string, pct int, step string, tra
 	_, _ = s.DB.Exec("UPDATE renders SET progress_pct = ?, current_step = ? WHERE id = ?", pct, step, renderID)
 }
 
+// RecoverOrphanedRenders runs on server boot to clean up any renders interrupted by a previous crash
+// and automatically refund their deducted video credits.
+func (s *Server) RecoverOrphanedRenders() int {
+	rows, err := s.DB.Query(`SELECT id, user_id, project_id FROM renders WHERE status IN ('queued', 'rendering')`)
+	if err != nil {
+		return 0
+	}
+	type orphan struct{ id, userID, projectID string }
+	var list []orphan
+	for rows.Next() {
+		var o orphan
+		if rows.Scan(&o.id, &o.userID, &o.projectID) == nil {
+			list = append(list, o)
+		}
+	}
+	rows.Close()
+	for _, o := range list {
+		s.autoRefundFailedRender(o.id, o.userID, o.projectID, "Server restarted while render was in progress — credits automatically refunded.")
+	}
+	// Also recover any scheduled posts interrupted mid-dispatch so they are never stuck in 'dispatching'
+	nowIso := time.Now().UTC().Format(time.RFC3339Nano)
+	_, _ = s.DB.Exec(`
+		UPDATE scheduled_posts
+		SET status = 'failed',
+		    error_message = 'Server restarted during scheduled dispatch — verify on Instagram before retrying.',
+		    updated_at = ?
+		WHERE status = 'dispatching'`, nowIso)
+	return len(list)
+}
+
 func (s *Server) autoRefundFailedRender(renderID, userID, projectID, errMsg string) {
+	middleware.Metrics.RendersFailedTotal.Add(1)
 	nowIso := time.Now().UTC().Format(time.RFC3339Nano)
 	clock := nowIso[11:23]
 
@@ -434,6 +485,16 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		_ = os.Remove(ttsInPath)
 		_ = os.Remove(ttsOutPath)
 		_ = os.Remove(propsPath)
+		for _, subDir := range []string{"audio", "scenes"} {
+			dir := filepath.Join(s.Cfg.EngineRoot, "public", subDir)
+			if entries, err := os.ReadDir(dir); err == nil {
+				for _, ent := range entries {
+					if strings.HasPrefix(ent.Name(), renderID+"_") {
+						_ = os.Remove(filepath.Join(dir, ent.Name()))
+					}
+				}
+			}
+		}
 	}()
 
 	proj, err := s.getUserProjectByID(userID, projectID)
@@ -583,12 +644,36 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		return
 	}
 
+	// Stage 2: For illustrated_motion scenes without custom artwork, generate per-scene AI illustrations
+	for i := range ttsParsed.Scenes {
+		sc := &ttsParsed.Scenes[i]
+		if sc.SceneType == "illustrated_motion" && strings.TrimSpace(sc.ImageURL) == "" {
+			visPrompt := strings.TrimSpace(sc.VisualPrompt)
+			if visPrompt == "" {
+				visPrompt = strings.TrimSpace(sc.OnScreenHeadline + " — " + sc.NarrationText)
+			}
+			s.updateRenderProgress(renderID, 38,
+				fmt.Sprintf("Stage 2/4: Generating custom AI artwork for Scene %d of %d...", i+1, len(ttsParsed.Scenes)),
+				fmt.Sprintf("AI_VISUAL: Generating 1080p artwork for Scene %d/%d", i+1, len(ttsParsed.Scenes)),
+			)
+			if relImg, imgErr := s.generateSceneArtwork(renderID, i, visPrompt, aspectRatio); imgErr == nil && relImg != "" {
+				sc.ImageURL = relImg
+			}
+		}
+	}
+
 	s.updateRenderProgress(renderID, 40,
-		fmt.Sprintf("Stage 2/4: Bundling 5-template vector scenes (%d frames)...", totalFrames),
+		fmt.Sprintf("Stage 2/4: Bundling scenes (%d frames)...", totalFrames),
 		fmt.Sprintf("STAGE_03_BUNDLE: Prepared %d scenes (%.1fs, %d frames)", len(ttsParsed.Scenes), float64(totalDurationMs)/1000.0, totalFrames),
 	)
 
 	remotionCLI := filepath.Join(s.Cfg.EngineRoot, "node_modules", "@remotion", "cli", "remotion-cli.js")
+	glBackend := "angle"
+	concurrencyFlag := "--concurrency=2"
+	if runtime.GOOS == "linux" {
+		glBackend = "swangle"
+		concurrencyFlag = "--concurrency=1"
+	}
 	cliArgs := []string{
 		remotionCLI,
 		"render",
@@ -596,12 +681,24 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		"AnimoraVideo",
 		outputMp4Path,
 		"--props=" + propsPath,
-		"--gl=angle",
-		"--concurrency=2",
+		"--gl=" + glBackend,
+		concurrencyFlag,
 	}
-	chromePath := `C:\Program Files\Google\Chrome\Application\chrome.exe`
-	if _, err := os.Stat(chromePath); err == nil {
-		cliArgs = append(cliArgs, "--browser-executable="+chromePath)
+	chromeCandidates := []string{
+		os.Getenv("REMOTION_CHROME_EXECUTABLE"),
+		`/usr/bin/chromium`,
+		`/usr/bin/chromium-browser`,
+		`/usr/bin/google-chrome`,
+		`C:\Program Files\Google\Chrome\Application\chrome.exe`,
+	}
+	for _, cp := range chromeCandidates {
+		if cp == "" {
+			continue
+		}
+		if _, err := os.Stat(cp); err == nil {
+			cliArgs = append(cliArgs, "--browser-executable="+cp)
+			break
+		}
 	}
 
 	lastPct := 42
@@ -639,6 +736,11 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 				s.updateRenderProgress(renderID, lastPct, stepText, "")
 			}
 		} else if pm := reRemotionPct.FindStringSubmatch(line); len(pm) == 2 {
+			lower := strings.ToLower(line)
+			// Ignore Webpack bundling percentages so the progress bar doesn't jump prematurely to 94%
+			if strings.Contains(lower, "bundl") || strings.Contains(lower, "webpack") || strings.Contains(lower, "copying") {
+				return
+			}
 			rawP, _ := strconv.Atoi(pm[1])
 			if rawP > 100 {
 				rawP = 100
@@ -667,6 +769,7 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 	mp4URL := fmt.Sprintf("/api/v1/projects/%s/video?renderId=%s", projectID, url.QueryEscape(renderID))
 	totalSecFinal := int(math.Max(10, math.Round(float64(totalDurationMs)/1000.0)))
 
+	middleware.Metrics.RendersCompletedTotal.Add(1)
 	s.updateRenderProgress(renderID, 100,
 		"Pipeline Telemetry: 100% Complete — Final 1080p MP4 Ready!",
 		fmt.Sprintf("RENDER_OK: Wrote %.2f MB H.264 MP4 (%d frames)", float64(mp4Stat.Size())/(1024.0*1024.0), totalFrames),
@@ -689,6 +792,9 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 	persistedScenes := make([]SceneData, len(ttsParsed.Scenes))
 	for i, sc := range ttsParsed.Scenes {
 		sc.VoiceoverURL = ""
+		if strings.HasPrefix(sc.ImageURL, "scenes/"+renderID+"_") {
+			sc.ImageURL = ""
+		}
 		persistedScenes[i] = sc
 	}
 	scBytes, _ := json.Marshal(persistedScenes)
@@ -703,16 +809,6 @@ func (s *Server) executeRenderGoroutine(renderID, userID, projectID, aspectRatio
 		WHERE id = ? AND user_id = ?`,
 		mp4URL, totalSecFinal, string(scBytes), completedIso, projectID, userID,
 	)
-
-	// Cleanup temporary render scene MP3s in packages/video-engine/public/audio
-	audioDir := filepath.Join(s.Cfg.EngineRoot, "public", "audio")
-	if entries, err := os.ReadDir(audioDir); err == nil {
-		for _, ent := range entries {
-			if strings.HasPrefix(ent.Name(), renderID+"_") {
-				_ = os.Remove(filepath.Join(audioDir, ent.Name()))
-			}
-		}
-	}
 }
 
 func runStreamingCmd(bin string, args []string, cwd string, onLine func(string)) error {

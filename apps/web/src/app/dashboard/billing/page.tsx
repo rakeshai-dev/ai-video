@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
 import BillingCreditsClient from "@/components/BillingCreditsClient";
 import { getCurrentUser } from "@/lib/auth";
-import { getMemberBillingOverview } from "@/lib/billing";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
+import { getMemberBillingOverview, type MemberBillingOverview } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,16 @@ export default async function BillingAndCreditsPage() {
     redirect("/login");
   }
 
-  const initialOverview = getMemberBillingOverview(user.id);
+  let initialOverview: MemberBillingOverview;
+  if (shouldUseRemoteGoSSR()) {
+    const remote = await fetchGoSSR<MemberBillingOverview>("/api/v1/credits/ledger");
+    if (!remote) {
+      redirect("/login");
+    }
+    initialOverview = remote;
+  } else {
+    initialOverview = getMemberBillingOverview(user.id);
+  }
 
   return (
     <DashboardShell

@@ -263,6 +263,18 @@ func migrate(conn *sql.DB) error {
 		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
 		FOREIGN KEY (project_id) REFERENCES video_projects(id) ON DELETE CASCADE
 	);
+
+	CREATE TABLE IF NOT EXISTS idempotency_keys (
+		key_hash TEXT PRIMARY KEY,
+		user_id TEXT NOT NULL,
+		method TEXT NOT NULL,
+		path TEXT NOT NULL,
+		status_code INTEGER NOT NULL,
+		response_body TEXT NOT NULL,
+		expires_at TEXT NOT NULL,
+		created_at TEXT NOT NULL,
+		FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+	);
 	`
 	if _, err := conn.Exec(schema); err != nil {
 		return err

@@ -64,7 +64,7 @@ const ANIMATION_ENGINES: Array<{
   { id: "kids_counting", label: "Kids Learning A-Z & Counting", icon: "child_care" },
   { id: "split_comparison", label: "Myth vs. Fact Comparison", icon: "compare" },
   { id: "stat_counter", label: "Data & Stat Charts", icon: "monitoring" },
-  { id: "illustrated_motion", label: "Illustrated Motion", icon: "auto_awesome_motion" },
+  { id: "illustrated_motion", label: "AI Cinematic Art (FLUX • Any Scene)", icon: "auto_awesome_motion" },
 ];
 
 const DURATION_OPTIONS: Array<{
@@ -357,7 +357,7 @@ export default function CreateVideoWizardClient({
       case "stat_counter":
         return "Animated Stat Counter & Bar Chart";
       case "illustrated_motion":
-        return "Illustrated Motion & Camera Rig";
+        return "AI Cinematic Art (FLUX Per-Scene Artwork & Ken Burns)";
       case "diagram_flow":
       default:
         return "System Flowchart & Bezier Nodes";

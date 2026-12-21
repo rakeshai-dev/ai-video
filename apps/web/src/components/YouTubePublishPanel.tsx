@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { createIdempotencyKey, safeParseJson } from "@/lib/api-client";
 
 interface YouTubePublishPanelProps {
   projectId: string;
@@ -55,7 +56,10 @@ export default function YouTubePublishPanel({
     try {
       const res = await fetch("/api/v1/publish/youtube", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": createIdempotencyKey(`yt_${projectId}`),
+        },
         body: JSON.stringify({
           projectId,
           title,
@@ -64,11 +68,13 @@ export default function YouTubePublishPanel({
           tags: ["Shorts", "Explainer", "AnimoraStudio"],
         }),
       });
-      const data = await res.json();
+      const { data, errorMessage } = await safeParseJson<{ videoUrl?: string; error?: string }>(res);
       if (!res.ok) {
-        throw new Error(data?.error || "Failed to publish YouTube Short.");
+        throw new Error(errorMessage || "Failed to publish YouTube Short.");
       }
-      setPublishedUrl(data.videoUrl);
+      if (data?.videoUrl) {
+        setPublishedUrl(data.videoUrl);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "YouTube upload failed.");
     } finally {

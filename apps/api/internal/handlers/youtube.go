@@ -655,6 +655,7 @@ func (s *Server) HandlePublishYouTube(w http.ResponseWriter, r *http.Request) {
 		privacy, uploaded.ID, videoURL, nowIso, nowIso,
 	)
 
+	middleware.Metrics.PublishesYouTubeTotal.Add(1)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":   "published",
 		"videoId":  uploaded.ID,

@@ -4,7 +4,10 @@ import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
 import AccountSettingsClient from "@/components/AccountSettingsClient";
 import { getCurrentUser, SESSION_COOKIE_NAME } from "@/lib/auth";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
 import { getMemberAccountSettings } from "@/lib/account-settings";
+
+type AccountSettingsPayload = ReturnType<typeof getMemberAccountSettings>;
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +17,18 @@ export default async function AccountAndSecuritySettingsPage() {
     redirect("/login");
   }
 
-  const cookieStore = await cookies();
-  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
-  const initialSettings = getMemberAccountSettings(user.id, rawToken);
+  let initialSettings: AccountSettingsPayload;
+  if (shouldUseRemoteGoSSR()) {
+    const remote = await fetchGoSSR<{ settings?: AccountSettingsPayload }>("/api/v1/account/settings");
+    if (!remote?.settings) {
+      redirect("/login");
+    }
+    initialSettings = remote.settings;
+  } else {
+    const cookieStore = await cookies();
+    const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
+    initialSettings = getMemberAccountSettings(user.id, rawToken);
+  }
 
   return (
     <DashboardShell

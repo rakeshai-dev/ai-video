@@ -261,6 +261,7 @@ func (s *Server) HandleMCP(w http.ResponseWriter, r *http.Request) {
 		}
 
 		started := time.Now()
+		middleware.Metrics.MCPToolCallsTotal.Add(1)
 		res := s.dispatchMCPTool(r, params.Name, params.Arguments)
 		statusLabel := "ok"
 		if res.IsError {

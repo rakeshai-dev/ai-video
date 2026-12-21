@@ -552,13 +552,19 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 	log.Printf("[instagram-oauth] START user=%s redirect_uri=%s", u.ID, redirectURI)
 
 	q := url.Values{}
-	q.Set("enable_fb_login", "0")
-	q.Set("force_authentication", "1")
 	q.Set("client_id", s.Cfg.MetaAppID)
 	q.Set("redirect_uri", redirectURI)
 	q.Set("response_type", "code")
-	q.Set("scope", "instagram_business_basic,instagram_business_content_publish")
 	q.Set("state", state)
+	if s.Cfg.MetaConfigID != "" {
+		// Official Meta Unified Login / Facebook Login for Business configuration
+		q.Set("config_id", s.Cfg.MetaConfigID)
+		q.Set("override_default_response_type", "true")
+	} else {
+		// Standard Meta Graph API v21.0 Instagram Publishing OAuth scopes (including Business Portfolio pages)
+		q.Set("scope", "instagram_basic,instagram_content_publish,pages_show_list,pages_read_engagement,business_management")
+		q.Set("auth_type", "rerequest")
+	}
 
 	http.SetCookie(w, &http.Cookie{
 		Name:     "animora_ig_oauth_state",
@@ -570,7 +576,7 @@ func (s *Server) HandleInstagramOAuthStart(w http.ResponseWriter, r *http.Reques
 		Secure:   strings.HasPrefix(strings.ToLower(origin), "https://"),
 	})
 
-	http.Redirect(w, r, "https://www.instagram.com/oauth/authorize?"+q.Encode(), http.StatusFound)
+	http.Redirect(w, r, "https://www.facebook.com/v21.0/dialog/oauth?"+q.Encode(), http.StatusFound)
 }
 
 func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Request) {
@@ -626,15 +632,11 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 
 	client := &http.Client{Timeout: 20 * time.Second}
 
-	// Step 1: Exchange code for short-lived Instagram User Access Token
-	form := url.Values{}
-	form.Set("client_id", s.Cfg.MetaAppID)
-	form.Set("client_secret", s.Cfg.MetaAppSecret)
-	form.Set("grant_type", "authorization_code")
-	form.Set("redirect_uri", redirectURI)
-	form.Set("code", code)
+	// Step 1: Exchange OAuth code for Meta Graph API v21.0 access token
+	tokURL := fmt.Sprintf("https://graph.facebook.com/v21.0/oauth/access_token?client_id=%s&redirect_uri=%s&client_secret=%s&code=%s",
+		url.QueryEscape(s.Cfg.MetaAppID), url.QueryEscape(redirectURI), url.QueryEscape(s.Cfg.MetaAppSecret), url.QueryEscape(code))
 
-	resp, err := client.PostForm("https://api.instagram.com/oauth/access_token", form)
+	resp, err := client.Get(tokURL)
 	if err != nil {
 		log.Printf("[instagram-oauth] CALLBACK token exchange network err=%v", err)
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error=oauth_exchange_network_error", http.StatusFound)
@@ -644,35 +646,29 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	raw, _ := io.ReadAll(resp.Body)
 
 	var shortResp struct {
-		AccessToken  string `json:"access_token"`
-		UserID       any    `json:"user_id"`
-		ErrorType    string `json:"error_type"`
-		ErrorMessage string `json:"error_message"`
-		Data         []struct {
-			AccessToken string `json:"access_token"`
-			UserID      any    `json:"user_id"`
-		} `json:"data"`
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+		Error       *struct {
+			Message string `json:"message"`
+		} `json:"error"`
 	}
-	if err := json.Unmarshal(raw, &shortResp); err == nil && shortResp.AccessToken == "" && len(shortResp.Data) > 0 {
-		shortResp.AccessToken = shortResp.Data[0].AccessToken
-		shortResp.UserID = shortResp.Data[0].UserID
-	}
+	_ = json.Unmarshal(raw, &shortResp)
 	if shortResp.AccessToken == "" {
-		log.Printf("[instagram-oauth] CALLBACK token exchange failed status=%d type=%s msg=%s", resp.StatusCode, shortResp.ErrorType, shortResp.ErrorMessage)
 		errTag := "oauth_exchange_failed"
-		if shortResp.ErrorMessage != "" {
-			errTag = shortResp.ErrorMessage
+		if shortResp.Error != nil && shortResp.Error.Message != "" {
+			errTag = shortResp.Error.Message
 		}
+		log.Printf("[instagram-oauth] CALLBACK token exchange failed status=%d err=%s", resp.StatusCode, errTag)
 		http.Redirect(w, r, "/dashboard/integrations?oauth_error="+url.QueryEscape(errTag), http.StatusFound)
 		return
 	}
 
 	finalToken := shortResp.AccessToken
-	expiryDays := 1
+	expiryDays := 60
 
-	// Step 2: Upgrade to 60-day Long-Lived Instagram Access Token
-	longURL := fmt.Sprintf("https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=%s&access_token=%s",
-		url.QueryEscape(s.Cfg.MetaAppSecret), url.QueryEscape(shortResp.AccessToken))
+	// Step 2: Upgrade to 60-day Long-Lived User Access Token (keeps SUAT if already non-expiring)
+	longURL := fmt.Sprintf("https://graph.facebook.com/v21.0/oauth/access_token?grant_type=fb_exchange_token&client_id=%s&client_secret=%s&fb_exchange_token=%s",
+		url.QueryEscape(s.Cfg.MetaAppID), url.QueryEscape(s.Cfg.MetaAppSecret), url.QueryEscape(shortResp.AccessToken))
 	if longResp, lErr := client.Get(longURL); lErr == nil {
 		defer longResp.Body.Close()
 		longRaw, _ := io.ReadAll(longResp.Body)
@@ -684,52 +680,113 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 			finalToken = longData.AccessToken
 			if longData.ExpiresIn > 0 {
 				expiryDays = int(math.Max(1, math.Round(float64(longData.ExpiresIn)/86400.0)))
-			} else {
-				expiryDays = 60
 			}
 		}
 	}
 
-	// Step 3: Fetch real Instagram Business/Creator profile
-	igUserID := ""
-	if shortResp.UserID != nil {
-		igUserID = fmt.Sprintf("%v", shortResp.UserID)
+	// Step 3: Discover the user's real linked Instagram Business/Creator account
+	// Checks both /me/accounts (instagram_business_account + connected_instagram_account)
+	// and /me/businesses (owned_pages + owned_instagram_accounts).
+	type igAccountNode struct {
+		ID             string `json:"id"`
+		Username       string `json:"username"`
+		Name           string `json:"name"`
+		FollowersCount int    `json:"followers_count"`
 	}
+	type fbPageNode struct {
+		ID                        string         `json:"id"`
+		Name                      string         `json:"name"`
+		InstagramBusinessAccount  *igAccountNode `json:"instagram_business_account"`
+		ConnectedInstagramAccount *igAccountNode `json:"connected_instagram_account"`
+	}
+
+	igUserID := ""
 	igUsername := userSlug
 	igName := userFullName
-	igAccountType := "CREATOR"
+	igAccountType := "BUSINESS"
 	igFollowers := 0
 
-	meURL := fmt.Sprintf("https://graph.instagram.com/v21.0/me?fields=user_id,username,name,account_type,followers_count&access_token=%s",
+	pickFromPages := func(pages []fbPageNode) {
+		for _, pg := range pages {
+			node := pg.InstagramBusinessAccount
+			if node == nil || node.ID == "" {
+				node = pg.ConnectedInstagramAccount
+			}
+			if node != nil && node.ID != "" {
+				igUserID = node.ID
+				if node.Username != "" {
+					igUsername = node.Username
+				}
+				if node.Name != "" {
+					igName = node.Name
+				} else if pg.Name != "" {
+					igName = pg.Name
+				}
+				igFollowers = node.FollowersCount
+				return
+			}
+		}
+	}
+
+	pagesURL := fmt.Sprintf("https://graph.facebook.com/v21.0/me/accounts?fields=id,name,instagram_business_account{id,username,name,followers_count},connected_instagram_account{id,username,name,followers_count}&access_token=%s",
 		url.QueryEscape(finalToken))
-	if meResp, mErr := client.Get(meURL); mErr == nil {
-		defer meResp.Body.Close()
-		meRaw, _ := io.ReadAll(meResp.Body)
-		var meData struct {
-			ID             string `json:"id"`
-			UserID         string `json:"user_id"`
-			Username       string `json:"username"`
-			Name           string `json:"name"`
-			AccountType    string `json:"account_type"`
-			FollowersCount int    `json:"followers_count"`
+	if pResp, pErr := client.Get(pagesURL); pErr == nil {
+		defer pResp.Body.Close()
+		pRaw, _ := io.ReadAll(pResp.Body)
+		log.Printf("[instagram-oauth] /me/accounts status=%d body=%s", pResp.StatusCode, string(pRaw))
+		var pagesData struct {
+			Data []fbPageNode `json:"data"`
 		}
-		if json.Unmarshal(meRaw, &meData) == nil {
-			if meData.UserID != "" {
-				igUserID = meData.UserID
-			} else if meData.ID != "" {
-				igUserID = meData.ID
-			}
-			if meData.Username != "" {
-				igUsername = meData.Username
-			}
-			if meData.Name != "" {
-				igName = meData.Name
-			}
-			if strings.EqualFold(meData.AccountType, "BUSINESS") {
-				igAccountType = "BUSINESS"
-			}
-			igFollowers = meData.FollowersCount
+		if json.Unmarshal(pRaw, &pagesData) == nil {
+			pickFromPages(pagesData.Data)
 		}
+	}
+
+	// Fallback: check Business Portfolio owned pages & owned Instagram accounts
+	if igUserID == "" {
+		bizURL := fmt.Sprintf("https://graph.facebook.com/v21.0/me/businesses?fields=id,name,owned_pages{id,name,instagram_business_account{id,username,name,followers_count},connected_instagram_account{id,username,name,followers_count}},owned_instagram_accounts{id,username,name,followers_count}&access_token=%s",
+			url.QueryEscape(finalToken))
+		if bResp, bErr := client.Get(bizURL); bErr == nil {
+			defer bResp.Body.Close()
+			bRaw, _ := io.ReadAll(bResp.Body)
+			log.Printf("[instagram-oauth] /me/businesses status=%d body=%s", bResp.StatusCode, string(bRaw))
+			var bizData struct {
+				Data []struct {
+					OwnedPages struct {
+						Data []fbPageNode `json:"data"`
+					} `json:"owned_pages"`
+					OwnedInstagramAccounts struct {
+						Data []igAccountNode `json:"data"`
+					} `json:"owned_instagram_accounts"`
+				} `json:"data"`
+			}
+			if json.Unmarshal(bRaw, &bizData) == nil {
+				for _, b := range bizData.Data {
+					if igUserID == "" {
+						pickFromPages(b.OwnedPages.Data)
+					}
+					if igUserID == "" && len(b.OwnedInstagramAccounts.Data) > 0 {
+						node := b.OwnedInstagramAccounts.Data[0]
+						if node.ID != "" {
+							igUserID = node.ID
+							if node.Username != "" {
+								igUsername = node.Username
+							}
+							if node.Name != "" {
+								igName = node.Name
+							}
+							igFollowers = node.FollowersCount
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if igUserID == "" {
+		log.Printf("[instagram-oauth] CALLBACK no linked instagram_business_account found for user=%s", userID)
+		http.Redirect(w, r, "/dashboard/integrations?oauth_error="+url.QueryEscape("No Instagram Creator/Business account linked to your Facebook Page was found. Link your Instagram account to a Facebook Page and retry."), http.StatusFound)
+		return
 	}
 
 	_, _ = s.connectInstagramWithMeta(userID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, igFollowers, expiryDays)
@@ -1031,6 +1088,7 @@ func (s *Server) HandlePublishInstagram(w http.ResponseWriter, r *http.Request) 
 			})
 			return
 		}
+		middleware.Metrics.PublishesIGTotal.Add(1)
 		contID = realContID
 		mediaID = realMediaID
 		if realPermalink != "" {
@@ -1105,7 +1163,7 @@ func publishReelToInstagramGraph(igUserID, accessToken, videoURL, caption string
 	createForm.Set("share_to_feed", "true")
 	createForm.Set("access_token", accessToken)
 
-	createEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s/media", url.PathEscape(igUserID))
+	createEndpoint := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/media", url.PathEscape(igUserID))
 	cResp, cErr := client.PostForm(createEndpoint, createForm)
 	if cErr != nil {
 		return "", "", "", fmt.Errorf("failed to create Instagram Reels container: %w", cErr)
@@ -1129,7 +1187,7 @@ func publishReelToInstagramGraph(igUserID, accessToken, videoURL, caption string
 	containerID = cData.ID
 
 	// Step 2: Poll container processing status until FINISHED
-	statusEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s?fields=status_code,status&access_token=%s",
+	statusEndpoint := fmt.Sprintf("https://graph.facebook.com/v21.0/%s?fields=status_code,status&access_token=%s",
 		url.PathEscape(containerID), url.QueryEscape(accessToken))
 	ready := false
 	for attempt := 0; attempt < 45; attempt++ {
@@ -1165,7 +1223,7 @@ func publishReelToInstagramGraph(igUserID, accessToken, videoURL, caption string
 	pubForm.Set("creation_id", containerID)
 	pubForm.Set("access_token", accessToken)
 
-	pubEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s/media_publish", url.PathEscape(igUserID))
+	pubEndpoint := fmt.Sprintf("https://graph.facebook.com/v21.0/%s/media_publish", url.PathEscape(igUserID))
 	pResp, pErr := client.PostForm(pubEndpoint, pubForm)
 	if pErr != nil {
 		return containerID, "", "", fmt.Errorf("failed to publish Instagram Reels container: %w", pErr)
@@ -1189,7 +1247,7 @@ func publishReelToInstagramGraph(igUserID, accessToken, videoURL, caption string
 	mediaID = pData.ID
 
 	// Step 4: Fetch live permalink
-	linkEndpoint := fmt.Sprintf("https://graph.instagram.com/v21.0/%s?fields=permalink&access_token=%s",
+	linkEndpoint := fmt.Sprintf("https://graph.facebook.com/v21.0/%s?fields=permalink&access_token=%s",
 		url.PathEscape(mediaID), url.QueryEscape(accessToken))
 	if lResp, lErr := client.Get(linkEndpoint); lErr == nil {
 		defer lResp.Body.Close()

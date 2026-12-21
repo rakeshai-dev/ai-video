@@ -125,6 +125,20 @@ func (s *Server) executeScheduledDispatch(userID, postID string, simulateFailure
 	retryCount, _ := existing["retryCount"].(int)
 	nowIso := time.Now().UTC().Format(time.RFC3339Nano)
 
+	// Atomic claim lock prevents duplicate dispatch across concurrent cron ticks or manual retries
+	claimRes, claimErr := s.DB.Exec(`
+		UPDATE scheduled_posts
+		SET status = 'dispatching', updated_at = ?
+		WHERE id = ? AND user_id = ? AND status IN ('scheduled', 'failed')`,
+		nowIso, postID, userID,
+	)
+	if claimErr != nil {
+		return nil, http.StatusInternalServerError, fmt.Errorf("Failed to lock scheduled post for dispatch.")
+	}
+	if affected, _ := claimRes.RowsAffected(); affected == 0 {
+		return s.getScheduledReelByID(userID, postID), http.StatusConflict, nil
+	}
+
 	acc := s.getMemberInstagramAccount(userID)
 	isExp := false
 	if acc != nil {
@@ -153,6 +167,81 @@ func (s *Server) executeScheduledDispatch(userID, postID string, simulateFailure
 	contID := "ig_cnt_" + cHex
 	mediaID := "ig_med_" + mHex
 	permalink := fmt.Sprintf("https://www.instagram.com/reel/ANM%s/", strings.ToUpper(codeHex))
+
+	sbMode, _ := acc["sandboxMode"].(bool)
+	if !sbMode {
+		// LIVE SCHEDULED REELS PUBLISH: Cloudinary staging + Meta Graph API v21.0
+		var encToken, igUserID string
+		tokErr := s.DB.QueryRow(`
+			SELECT encrypted_token, ig_user_id
+			FROM social_accounts
+			WHERE user_id = ? AND platform = 'instagram' AND status = 'active'
+			ORDER BY rowid DESC LIMIT 1`, userID).Scan(&encToken, &igUserID)
+		plainToken, decErr := security.DecryptAESGCM(encToken, s.Cfg.VaultEncryptionSecret)
+		mp4Path, mp4Err := s.resolveProjectRenderedMP4Path(userID, projID)
+
+		var liveErr error
+		if tokErr != nil || decErr != nil || plainToken == "" || igUserID == "" {
+			liveErr = fmt.Errorf("Instagram account credentials missing or undecryptable.")
+		} else if mp4Err != nil {
+			liveErr = mp4Err
+		} else {
+			publicVideoURL, upErr := s.uploadMP4ToCloudinary(mp4Path, "sched_"+projID+"_"+postID)
+			if upErr != nil {
+				liveErr = upErr
+			} else {
+				captionStr, _ := existing["caption"].(string)
+				hashtagsStr, _ := existing["hashtags"].(string)
+				fullCaption := strings.TrimSpace(captionStr)
+				if hashtagsStr != "" && !strings.Contains(fullCaption, hashtagsStr) {
+					fullCaption = fullCaption + "\n\n" + hashtagsStr
+				}
+				realContID, realMediaID, realPermalink, igErr := publishReelToInstagramGraph(igUserID, plainToken, publicVideoURL, fullCaption)
+				if igErr != nil {
+					liveErr = igErr
+				} else {
+					contID = realContID
+					mediaID = realMediaID
+					if realPermalink != "" {
+						permalink = realPermalink
+					} else {
+						handleStr, _ := acc["handle"].(string)
+						permalink = "https://www.instagram.com/" + strings.TrimPrefix(handleStr, "@") + "/reels/"
+					}
+				}
+			}
+		}
+
+		if liveErr != nil {
+			nextRetries := retryCount + 1
+			nextStatus := "failed"
+			nextSched := ""
+			// Exponential backoff retry up to 3 attempts (2m, 6m, 18m), then Dead-Letter failed state
+			if nextRetries < 3 {
+				backoffMin := 2
+				for i := 1; i < nextRetries; i++ {
+					backoffMin *= 3
+				}
+				nextStatus = "scheduled"
+				nextSched = time.Now().UTC().Add(time.Duration(backoffMin) * time.Minute).Format(time.RFC3339Nano)
+				_, _ = s.DB.Exec(`
+					UPDATE scheduled_posts
+					SET status = ?, scheduled_for = ?, retry_count = ?, error_message = ?, updated_at = ?
+					WHERE id = ? AND user_id = ?`,
+					nextStatus, nextSched, nextRetries, liveErr.Error(), nowIso, postID, userID,
+				)
+			} else {
+				_, _ = s.DB.Exec(`
+					UPDATE scheduled_posts
+					SET status = 'failed', retry_count = ?, error_message = ?, updated_at = ?
+					WHERE id = ? AND user_id = ?`,
+					nextRetries, "Dead-letter after 3 attempts: "+liveErr.Error(), nowIso, postID, userID,
+				)
+			}
+			return s.getScheduledReelByID(userID, postID), http.StatusOK, nil
+		}
+		middleware.Metrics.PublishesIGTotal.Add(1)
+	}
 
 	_, _ = s.DB.Exec(`
 		UPDATE scheduled_posts
@@ -221,7 +310,7 @@ func (s *Server) dispatchDueScheduledReels(targetUserID string) (int, int) {
 }
 
 func (s *Server) listMemberScheduledPayload(userID, statusFilter, monthFilter string) map[string]any {
-	_, _ = s.dispatchDueScheduledReels(userID)
+	// Strictly read-only GET handler (background cron & POST /api/v1/schedule/run-due handle dispatches)
 
 	rows, err := s.DB.Query(`
 		SELECT sp.id, sp.user_id, sp.project_id, sp.render_id, sp.ig_handle,
