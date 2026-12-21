@@ -289,6 +289,7 @@ export default function StoryboardStudioClient({
               sceneType: sceneToSave.scene_type,
               onScreenHeadline: sceneToSave.on_screen_headline,
               narrationText: sceneToSave.narration_text,
+              visualPrompt: sceneToSave.visual_prompt ?? "",
               durationMs: sceneToSave.duration_ms,
               imageUrl: sceneToSave.image_url ?? "",
               animationProps: sceneToSave.animation_props,
@@ -1690,6 +1691,31 @@ export default function StoryboardStudioClient({
                         }));
                       }}
                       className="w-full px-3 py-2.5 rounded-xl bg-[#09090B] border border-[#27272A] text-xs text-[#E4E4E7] leading-relaxed focus:outline-none focus:border-[#FF4F28]"
+                    />
+                  </div>
+
+                  {/* AI Visual Scene Prompt (used by FLUX per-scene generator) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="font-mono text-[10px] uppercase tracking-wider text-[#A1A1AA]">
+                        AI Visual Prompt (FLUX Artwork)
+                      </label>
+                      <span className="font-mono text-[10px] text-[#10B981]">
+                        Auto-rendered on AI Cinematic Art
+                      </span>
+                    </div>
+                    <textarea
+                      rows={2}
+                      placeholder="Describe the exact scene to draw (e.g., A boy cycling along a coastal road toward a huge wooden ship at golden sunset, Pixar 3D style)"
+                      value={activeScene.visual_prompt || ""}
+                      onChange={(e) => {
+                        const nextPrompt = e.target.value;
+                        updateActiveSceneLocalAndScheduleSave((sc) => ({
+                          ...sc,
+                          visual_prompt: nextPrompt,
+                        }));
+                      }}
+                      className="w-full px-3 py-2 rounded-xl bg-[#09090B] border border-[#27272A] text-xs text-[#E4E4E7] leading-relaxed focus:outline-none focus:border-[#10B981]"
                     />
                   </div>
 

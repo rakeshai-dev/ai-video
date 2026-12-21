@@ -2,10 +2,14 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
+
+const devFallbackVaultKey = "animora-dev-aes256-gcm-account-vault-secret-2026"
 
 type Config struct {
 	Port                  string
@@ -21,6 +25,7 @@ type Config struct {
 	ElevenLabsAPIKey      string
 	MetaAppID             string
 	MetaAppSecret         string
+	MetaConfigID          string
 	GoogleClientID        string
 	GoogleClientSecret    string
 	CloudinaryCloudName   string
@@ -29,6 +34,8 @@ type Config struct {
 	StripeSecretKey       string
 	VaultEncryptionSecret string
 	AppURL                string
+	AllowedOrigins        []string
+	MaxConcurrentRenders  int
 }
 
 func Load() *Config {
@@ -55,12 +62,25 @@ func Load() *Config {
 	rendersDir := filepath.Join(webRoot, "data", "renders")
 	_ = os.MkdirAll(rendersDir, 0755)
 
-	vaultKey := os.Getenv("ACCOUNT_VAULT_KEY")
+	vaultKey := strings.TrimSpace(os.Getenv("ACCOUNT_VAULT_KEY"))
 	if vaultKey == "" {
-		vaultKey = os.Getenv("IG_TOKEN_ENCRYPTION_KEY")
+		vaultKey = strings.TrimSpace(os.Getenv("IG_TOKEN_ENCRYPTION_KEY"))
 	}
 	if vaultKey == "" {
-		vaultKey = "animora-dev-aes256-gcm-account-vault-secret-2026"
+		vaultKey = strings.TrimSpace(os.Getenv("TOKEN_ENCRYPTION_KEY"))
+	}
+	if vaultKey == "" {
+		vaultKey = devFallbackVaultKey
+	}
+
+	appURL := strings.TrimRight(getEnv("NEXT_PUBLIC_APP_URL", getEnv("APP_URL", "http://localhost:3010")), "/")
+	allowedOrigins := parseAllowedOrigins(os.Getenv("ALLOWED_ORIGINS"), appURL)
+
+	maxRenders := 2
+	if rawMax := strings.TrimSpace(os.Getenv("MAX_CONCURRENT_RENDERS")); rawMax != "" {
+		if parsed, err := strconv.Atoi(rawMax); err == nil && parsed >= 1 && parsed <= 8 {
+			maxRenders = parsed
+		}
 	}
 
 	return &Config{
@@ -77,6 +97,7 @@ func Load() *Config {
 		ElevenLabsAPIKey:      os.Getenv("ELEVENLABS_API_KEY"),
 		MetaAppID:             os.Getenv("META_APP_ID"),
 		MetaAppSecret:         os.Getenv("META_APP_SECRET"),
+		MetaConfigID:          strings.TrimSpace(os.Getenv("META_CONFIG_ID")),
 		GoogleClientID:        os.Getenv("GOOGLE_CLIENT_ID"),
 		GoogleClientSecret:    os.Getenv("GOOGLE_CLIENT_SECRET"),
 		CloudinaryCloudName:   os.Getenv("CLOUDINARY_CLOUD_NAME"),
@@ -84,8 +105,55 @@ func Load() *Config {
 		CloudinaryAPISecret:   os.Getenv("CLOUDINARY_API_SECRET"),
 		StripeSecretKey:       os.Getenv("STRIPE_SECRET_KEY"),
 		VaultEncryptionSecret: vaultKey,
-		AppURL:                getEnv("NEXT_PUBLIC_APP_URL", getEnv("APP_URL", "http://localhost:3010")),
+		AppURL:                appURL,
+		AllowedOrigins:        allowedOrigins,
+		MaxConcurrentRenders:  maxRenders,
 	}
+}
+
+// ValidateProductionSecrets enforces fail-fast secret hygiene when running in production.
+func (c *Config) ValidateProductionSecrets() error {
+	if !strings.EqualFold(c.Env, "production") {
+		return nil
+	}
+	if strings.TrimSpace(c.VaultEncryptionSecret) == "" || c.VaultEncryptionSecret == devFallbackVaultKey || len(c.VaultEncryptionSecret) < 32 {
+		return fmt.Errorf("GO_ENV=production requires a strong ACCOUNT_VAULT_KEY (>= 32 chars); refusing to boot with default dev encryption secret")
+	}
+	return nil
+}
+
+// IsOriginAllowed checks an HTTP Origin header against the configured CORS allowlist.
+func (c *Config) IsOriginAllowed(origin string) bool {
+	norm := strings.TrimRight(strings.TrimSpace(origin), "/")
+	if norm == "" {
+		return false
+	}
+	for _, allowed := range c.AllowedOrigins {
+		if allowed == norm {
+			return true
+		}
+	}
+	return false
+}
+
+func parseAllowedOrigins(rawCSV, appURL string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	add := func(u string) {
+		clean := strings.TrimRight(strings.TrimSpace(u), "/")
+		if clean != "" && !seen[clean] {
+			seen[clean] = true
+			out = append(out, clean)
+		}
+	}
+	for _, part := range strings.Split(rawCSV, ",") {
+		add(part)
+	}
+	add(appURL)
+	add("http://localhost:3010")
+	add("http://127.0.0.1:3010")
+	add("http://localhost:3000")
+	return out
 }
 
 func IsRealAPIKey(val string) bool {

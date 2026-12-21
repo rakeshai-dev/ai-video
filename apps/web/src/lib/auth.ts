@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
 import { getDb } from "@/lib/db";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
 
 export const SESSION_COOKIE_NAME = "animora_session";
 const SESSION_TTL_DAYS = 14;
@@ -112,6 +113,11 @@ export async function clearSessionCookie() {
 }
 
 export async function getCurrentUser(): Promise<AuthenticatedUser | null> {
+  if (shouldUseRemoteGoSSR()) {
+    const remote = await fetchGoSSR<{ user?: AuthenticatedUser | null }>("/api/v1/auth/me");
+    return remote?.user ?? null;
+  }
+
   const cookieStore = await cookies();
   const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (!rawToken) return null;

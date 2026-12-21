@@ -10,6 +10,7 @@ import type {
   PublishedOrScheduledReel,
   SocialCaptionTone,
 } from "@/lib/instagram";
+import { createIdempotencyKey, safeParseJson } from "@/lib/api-client";
 
 interface RenderPublishClientProps {
   initialProject: VideoProjectDetail;
@@ -172,10 +173,19 @@ export default function RenderPublishClient({
     try {
       const res = await fetch(`/api/v1/projects/${project.id}/render`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": createIdempotencyKey(`render_${project.id}`),
+        },
         body: JSON.stringify({ aspectRatio, fps }),
       });
-      const data = await res.json();
+      const { data, errorMessage } = await safeParseJson<{
+        code?: string;
+        error?: string;
+        currentBalance?: number;
+        render?: RenderJobRecord;
+        remainingBalance?: number;
+      }>(res);
 
       if (res.status === 402 || data?.code === "INSUFFICIENT_CREDITS") {
         if (typeof data?.currentBalance === "number") {
@@ -186,13 +196,13 @@ export default function RenderPublishClient({
       }
 
       if (!res.ok) {
-        throw new Error(data?.error || "Could not start 1080p MP4 render.");
+        throw new Error(errorMessage || "Could not start 1080p MP4 render.");
       }
 
-      if (data.render) {
+      if (data?.render) {
         setLatestRender(data.render);
       }
-      if (typeof data.remainingBalance === "number") {
+      if (typeof data?.remainingBalance === "number") {
         setCreditsBalance(data.remainingBalance);
         router.refresh();
       }
@@ -211,14 +221,19 @@ export default function RenderPublishClient({
     try {
       const res = await fetch("/api/v1/credits/topup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": createIdempotencyKey(`topup_${selectedTopupPack}`),
+        },
         body: JSON.stringify({ pack: selectedTopupPack }),
       });
-      const data = await res.json();
+      const { data, errorMessage } = await safeParseJson<{ creditsBalance?: number; error?: string }>(res);
       if (!res.ok) {
-        throw new Error(data?.error || "Top-up failed.");
+        throw new Error(errorMessage || "Top-up failed.");
       }
-      setCreditsBalance(data.creditsBalance);
+      if (typeof data?.creditsBalance === "number") {
+        setCreditsBalance(data.creditsBalance);
+      }
       router.refresh();
       setShowZeroCreditsModal(false);
       await startRender(true);
@@ -327,7 +342,10 @@ export default function RenderPublishClient({
         mode === "schedule" ? new Date(scheduleDateTime).toISOString() : null;
       const res = await fetch("/api/v1/publish/instagram", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": createIdempotencyKey(`ig_${project.id}_${mode}`),
+        },
         body: JSON.stringify({
           projectId: project.id,
           renderId: latestRender?.id || null,
@@ -337,15 +355,21 @@ export default function RenderPublishClient({
           doiAutoComment,
         }),
       });
-      const data = await res.json();
+      const { data, errorMessage } = await safeParseJson<{
+        code?: string;
+        error?: string;
+        post?: PublishedOrScheduledReel;
+      }>(res);
       if (!res.ok) {
         if (data?.code === "TOKEN_DEGRADED" && igAccount) {
           setIgAccount({ ...igAccount, isExpired: true, status: "expired" });
         }
-        throw new Error(data?.error || "Failed to publish Reel to Instagram.");
+        throw new Error(errorMessage || "Failed to publish Reel to Instagram.");
       }
 
-      setLastDispatchedReel(data.post);
+      if (data?.post) {
+        setLastDispatchedReel(data.post);
+      }
       setProject((prev) => ({
         ...prev,
         status: mode === "schedule" ? "scheduled" : "published",

@@ -20,6 +20,9 @@ import (
 
 func main() {
 	cfg := config.Load()
+	if err := cfg.ValidateProductionSecrets(); err != nil {
+		log.Fatalf("[animora-go-api] security check failed: %v", err)
+	}
 
 	conn, err := db.Open(cfg.DBPath, cfg.VaultEncryptionSecret)
 	if err != nil {
@@ -28,6 +31,9 @@ func main() {
 	defer conn.Close()
 
 	srv := handlers.NewServer(conn, cfg)
+	if recovered := srv.RecoverOrphanedRenders(); recovered > 0 {
+		log.Printf("[animora-go-api] startup crash recovery refunded %d interrupted render(s)", recovered)
+	}
 
 	cronCtx, cancelCron := context.WithCancel(context.Background())
 	defer cancelCron()
@@ -36,14 +42,16 @@ func main() {
 	r := chi.NewRouter()
 	r.Use(chimw.RealIP)
 	r.Use(chimw.Recoverer)
+	r.Use(middleware.Observability)
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 			w.Header().Set("X-Powered-By", "Animora-Go-Engine/1.23")
-			if origin := req.Header.Get("Origin"); origin != "" {
+			if origin := req.Header.Get("Origin"); origin != "" && cfg.IsOriginAllowed(origin) {
 				w.Header().Set("Access-Control-Allow-Origin", origin)
+				w.Header().Set("Vary", "Origin")
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 				w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, Accept, Mcp-Session-Id")
+				w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Range, Accept, Mcp-Session-Id, Idempotency-Key, X-Request-Id")
 			}
 			if req.Method == http.MethodOptions {
 				w.WriteHeader(http.StatusNoContent)
@@ -52,6 +60,9 @@ func main() {
 			next.ServeHTTP(w, req)
 		})
 	})
+
+	// Observability Prometheus Metrics Endpoint
+	r.Get("/metrics", middleware.HandlePrometheusMetrics)
 
 	// MCP Streamable HTTP Server (public metadata + authenticated JSON-RPC 2.0 endpoint)
 	r.Get("/mcp/info", srv.HandleMCPInfo)
@@ -111,7 +122,7 @@ func main() {
 			priv.Get("/projects/{id}/backup", srv.HandleBackupProject)
 
 			priv.Get("/projects/{id}/render", srv.HandleGetRenderStatus)
-			priv.Post("/projects/{id}/render", srv.HandleStartRender)
+			priv.With(middleware.Idempotent(conn)).Post("/projects/{id}/render", srv.HandleStartRender)
 			priv.Get("/projects/{id}/events", srv.HandleProjectEventsSSE)
 			priv.Get("/projects/{id}/video", srv.HandleProjectVideoStream)
 
@@ -121,12 +132,12 @@ func main() {
 			priv.Post("/instagram/connect", srv.HandleConnectInstagram)
 			priv.Post("/instagram/refresh", srv.HandleRefreshInstagram)
 			priv.Post("/instagram/probe", srv.HandleProbeInstagram)
-			priv.Post("/publish/instagram", srv.HandlePublishInstagram)
+			priv.With(middleware.Idempotent(conn)).Post("/publish/instagram", srv.HandlePublishInstagram)
 
 			// Real YouTube Shorts Vault & Publisher
 			priv.Get("/youtube/account", srv.HandleGetYouTubeAccount)
 			priv.Delete("/youtube/account", srv.HandleDisconnectYouTube)
-			priv.Post("/publish/youtube", srv.HandlePublishYouTube)
+			priv.With(middleware.Idempotent(conn)).Post("/publish/youtube", srv.HandlePublishYouTube)
 
 			// F-09 Content Calendar & Scheduled Reels Queue
 			priv.Get("/schedule", srv.HandleListSchedule)
@@ -143,7 +154,7 @@ func main() {
 
 			// F-11 Video Credits Billing, Plan Tiers & Immutable Audit Ledger
 			priv.Get("/credits/ledger", srv.HandleGetCreditLedger)
-			priv.Post("/credits/topup", srv.HandleTopUpCredits)
+			priv.With(middleware.Idempotent(conn)).Post("/credits/topup", srv.HandleTopUpCredits)
 			priv.Post("/credits/plan", srv.HandleChangePlan)
 
 			// F-12 Account Profile, Security Vault, Webhooks & API Keys
@@ -173,9 +184,10 @@ func main() {
 		signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 		<-sigCh
 		cancelCron()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
 		_ = httpSrv.Shutdown(ctx)
+		srv.WaitForActiveRenders()
 	}()
 
 	fmt.Printf("[animora-go-api] Listening on http://127.0.0.1:%s (DB: %s)\n", cfg.Port, cfg.DBPath)

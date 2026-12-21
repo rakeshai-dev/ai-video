@@ -14,14 +14,26 @@ type Server struct {
 	Cfg           *config.Config
 	renderMu      sync.Mutex
 	activeRenders map[string]bool
+	renderSlots   chan struct{}
+	renderWG      sync.WaitGroup
 }
 
 func NewServer(dbConn *sql.DB, cfg *config.Config) *Server {
+	maxSlots := cfg.MaxConcurrentRenders
+	if maxSlots < 1 {
+		maxSlots = 2
+	}
 	return &Server{
 		DB:            dbConn,
 		Cfg:           cfg,
 		activeRenders: make(map[string]bool),
+		renderSlots:   make(chan struct{}, maxSlots),
 	}
+}
+
+// WaitForActiveRenders drains running background render workers during graceful shutdown.
+func (s *Server) WaitForActiveRenders() {
+	s.renderWG.Wait()
 }
 
 func writeJSON(w http.ResponseWriter, status int, payload any) {

@@ -4,12 +4,15 @@ import DashboardShell from "@/components/DashboardShell";
 import RenderPublishClient from "@/components/RenderPublishClient";
 import YouTubePublishPanel from "@/components/YouTubePublishPanel";
 import { getCurrentUser } from "@/lib/auth";
-import { getMemberInstagramAccount } from "@/lib/instagram";
-import { getUserProjectById } from "@/lib/projects";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
+import { getMemberInstagramAccount, type InstagramVaultAccount } from "@/lib/instagram";
+import { getUserProjectById, type VideoProjectDetail } from "@/lib/projects";
 import {
   calculateRenderCreditCost,
   getLatestRenderForProject,
   getRecentCreditLedger,
+  type CreditLedgerEntry,
+  type RenderJobRecord,
 } from "@/lib/render-engine";
 
 export default async function ProjectPublishPage({
@@ -23,7 +26,32 @@ export default async function ProjectPublishPage({
   }
 
   const { id } = await params;
-  const project = getUserProjectById(user.id, id);
+  let project: VideoProjectDetail | null = null;
+  let latestRender: RenderJobRecord | null = null;
+  let recentLedger: CreditLedgerEntry[] = [];
+  let igAccount: InstagramVaultAccount | null = null;
+
+  if (shouldUseRemoteGoSSR()) {
+    const [renderRemote, igRemote] = await Promise.all([
+      fetchGoSSR<{
+        project?: VideoProjectDetail;
+        latestRender?: RenderJobRecord | null;
+        recentLedger?: CreditLedgerEntry[];
+      }>(`/api/v1/projects/${encodeURIComponent(id)}/render`),
+      fetchGoSSR<{ account?: InstagramVaultAccount | null }>("/api/v1/instagram/account"),
+    ]);
+    project = renderRemote?.project ?? null;
+    latestRender = renderRemote?.latestRender ?? null;
+    recentLedger = renderRemote?.recentLedger ?? [];
+    igAccount = igRemote?.account ?? null;
+  } else {
+    project = getUserProjectById(user.id, id);
+    if (project) {
+      latestRender = getLatestRenderForProject(user.id, project.id);
+      recentLedger = getRecentCreditLedger(user.id, 6);
+      igAccount = getMemberInstagramAccount(user.id);
+    }
+  }
 
   if (!project) {
     redirect("/dashboard");
@@ -36,9 +64,6 @@ export default async function ProjectPublishPage({
   const { credits: requiredCredits, tierLabel } = calculateRenderCreditCost(
     project.durationSec || totalSec
   );
-  const latestRender = getLatestRenderForProject(user.id, project.id);
-  const recentLedger = getRecentCreditLedger(user.id, 6);
-  const igAccount = getMemberInstagramAccount(user.id);
   const cleanHandle = (
     igAccount?.cleanUsername ||
     user.instagramHandle ||

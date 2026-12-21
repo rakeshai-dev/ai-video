@@ -4,7 +4,8 @@ import { redirect } from "next/navigation";
 import DashboardShell from "@/components/DashboardShell";
 import StoryboardStudioClient from "@/components/StoryboardStudioClient";
 import { getCurrentUser } from "@/lib/auth";
-import { getUserProjectById } from "@/lib/projects";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
+import { getUserProjectById, type VideoProjectDetail } from "@/lib/projects";
 import { isRealApiKey, VOICE_CATALOG } from "@/lib/ai-generator";
 
 export default async function ProjectStudioPage({
@@ -18,7 +19,13 @@ export default async function ProjectStudioPage({
   }
 
   const { id } = await params;
-  const project = getUserProjectById(user.id, id);
+  let project: VideoProjectDetail | null = null;
+  if (shouldUseRemoteGoSSR()) {
+    const remote = await fetchGoSSR<{ project?: VideoProjectDetail }>(`/api/v1/projects/${encodeURIComponent(id)}`);
+    project = remote?.project ?? null;
+  } else {
+    project = getUserProjectById(user.id, id);
+  }
 
   if (!project) {
     return (

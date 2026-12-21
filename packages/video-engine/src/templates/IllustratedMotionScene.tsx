@@ -51,6 +51,70 @@ export const IllustratedMotionScene: React.FC<Props> = ({
   });
 
   const orbitAngle = (frame / fps) * 45;
+  const fadeOpacity = interpolate(
+    frame,
+    [0, 10, Math.max(12, totalFrames - 10), totalFrames],
+    [0.2, 1, 1, 0.25],
+    { extrapolateLeft: "clamp", extrapolateRight: "clamp" }
+  );
+
+  // Full-bleed cinematic AI illustration mode when custom scene artwork is present
+  if (imageUrl) {
+    const driftY = interpolate(frame, [0, totalFrames], [12, -12], {
+      extrapolateRight: "clamp",
+    });
+    return (
+      <div
+        style={{
+          width: "100%",
+          height: "100%",
+          position: "relative",
+          overflow: "hidden",
+          opacity: fadeOpacity,
+        }}
+      >
+        <Img
+          src={imageUrl}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: "cover",
+            transform: `scale(${zoomScale}) translate3d(${panX}px, ${driftY}px, 0)`,
+          }}
+        />
+        {/* Cinematic top & bottom readability gradients for headline & karaoke subtitles */}
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            background:
+              "linear-gradient(180deg, rgba(6,10,20,0.72) 0%, rgba(6,10,20,0.08) 28%, rgba(6,10,20,0.06) 62%, rgba(6,10,20,0.86) 100%)",
+          }}
+        />
+        {/* Subtle floating atmospheric light dust particles */}
+        {[0, 1, 2, 3, 4, 5].map((p) => {
+          const px = ((p * 197 + frame * (0.4 + p * 0.12)) % 100);
+          const py = ((p * 131 + 100 - (frame * (0.3 + p * 0.08)) % 100) % 100);
+          return (
+            <div
+              key={p}
+              style={{
+                position: "absolute",
+                left: `${px}%`,
+                top: `${py}%`,
+                width: 8 + (p % 3) * 4,
+                height: 8 + (p % 3) * 4,
+                borderRadius: "50%",
+                backgroundColor: p % 2 === 0 ? "#FDE68A" : "#FFFFFF",
+                opacity: 0.28,
+                filter: "blur(1.5px)",
+              }}
+            />
+          );
+        })}
+      </div>
+    );
+  }
 
   return (
     <div

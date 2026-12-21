@@ -10,6 +10,7 @@ import type {
   PlanTierId,
   TopUpPackId,
 } from "@/lib/billing";
+import { createIdempotencyKey, safeParseJson } from "@/lib/api-client";
 
 interface BillingCreditsClientProps {
   initialOverview: MemberBillingOverview;
@@ -81,20 +82,29 @@ export default function BillingCreditsClient({
     try {
       const res = await fetch("/api/v1/credits/topup", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": createIdempotencyKey(`topup_${packId}`),
+        },
         body: JSON.stringify({ pack: packId }),
       });
-      const data = await res.json();
+      const { data, errorMessage } = await safeParseJson<{
+        overview?: MemberBillingOverview;
+        creditsAdded?: number;
+        txId?: string;
+        creditsBalance?: number;
+        error?: string;
+      }>(res);
       if (!res.ok) {
-        throw new Error(data.error || "Failed to purchase credit pack.");
+        throw new Error(errorMessage || "Failed to purchase credit pack.");
       }
 
-      if (data.overview) {
+      if (data?.overview) {
         setOverview(data.overview);
       }
       setBanner({
         tone: "success",
-        message: `Minted +${data.creditsAdded} Video Credits (${data.txId}). New workspace balance: ${data.creditsBalance} CR.`,
+        message: `Minted +${data?.creditsAdded ?? 0} Video Credits (${data?.txId ?? "ok"}). New workspace balance: ${data?.creditsBalance ?? 0} CR.`,
       });
       router.refresh();
     } catch (err) {
