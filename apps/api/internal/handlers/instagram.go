@@ -117,12 +117,17 @@ func (s *Server) getMemberInstagramAccount(userID string) map[string]any {
 		displayName = strings.Title(strings.ReplaceAll(strings.ReplaceAll(cleanUser, "_", " "), ".", " "))
 	}
 	if fbPageName == "" {
-		fbPageName = displayName + " Official"
+		fbPageName = displayName
+	} else if strings.HasSuffix(fbPageName, " Studio Studio") {
+		fbPageName = strings.TrimSuffix(fbPageName, " Studio")
 	}
 	if fbPageID == "" {
 		fbPageID = "fb_pg_10492817"
 	}
-	if followersCount <= 0 {
+	if followersCount < 0 {
+		followersCount = 0
+	}
+	if sandboxMode != 0 && followersCount == 0 {
 		followersCount = 14200
 	}
 
@@ -283,10 +288,10 @@ func (s *Server) HandleDisconnectInstagram(w http.ResponseWriter, r *http.Reques
 
 func (s *Server) connectInstagramInternal(userID, rawHandle, displayName, accountType string, sandboxMode bool, tokenOverride string, simulateExpired bool) (map[string]any, error) {
 	// Save helper supporting real OAuth fields (igUserID, followersCount, expiryDays)
-	return s.connectInstagramWithMeta(userID, rawHandle, displayName, accountType, sandboxMode, tokenOverride, simulateExpired, "", 18400, 60)
+	return s.connectInstagramWithMeta(userID, rawHandle, displayName, accountType, sandboxMode, tokenOverride, simulateExpired, "", "", "", 18400, 60)
 }
 
-func (s *Server) connectInstagramWithMeta(userID, rawHandle, displayName, accountType string, sandboxMode bool, tokenOverride string, simulateExpired bool, realIGUserID string, followersCount int, expiryDays int) (map[string]any, error) {
+func (s *Server) connectInstagramWithMeta(userID, rawHandle, displayName, accountType string, sandboxMode bool, tokenOverride string, simulateExpired bool, realIGUserID string, realFBPageName string, realFBPageID string, followersCount int, expiryDays int) (map[string]any, error) {
 	handle, cleanUser := normalizeIGHandle(rawHandle)
 	rawToken := tokenOverride
 	if rawToken == "" {
@@ -319,8 +324,14 @@ func (s *Server) connectInstagramWithMeta(userID, rawHandle, displayName, accoun
 		igUIDHex, _ := security.RandomHex(4)
 		igUserID = "178414" + fmt.Sprintf("%d", len(igUIDHex)*135792468)[:9]
 	}
-	fbPageName := displayName + " Studio"
-	fbPageID := "ig_biz_" + socHex[:8]
+	fbPageName := strings.TrimSpace(realFBPageName)
+	if fbPageName == "" {
+		fbPageName = displayName
+	}
+	fbPageID := strings.TrimSpace(realFBPageID)
+	if fbPageID == "" {
+		fbPageID = "ig_biz_" + socHex[:8]
+	}
 	scopesList := requiredScopes
 	if !sandboxMode {
 		scopesList = []string{"instagram_business_basic", "instagram_business_content_publish"}
@@ -705,6 +716,8 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 	igName := userFullName
 	igAccountType := "BUSINESS"
 	igFollowers := 0
+	fbPageName := ""
+	fbPageID := ""
 
 	pickFromPages := func(pages []fbPageNode) {
 		for _, pg := range pages {
@@ -721,6 +734,12 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 					igName = node.Name
 				} else if pg.Name != "" {
 					igName = pg.Name
+				}
+				if pg.Name != "" {
+					fbPageName = pg.Name
+				}
+				if pg.ID != "" {
+					fbPageID = pg.ID
 				}
 				igFollowers = node.FollowersCount
 				return
@@ -789,7 +808,7 @@ func (s *Server) HandleInstagramOAuthCallback(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	_, _ = s.connectInstagramWithMeta(userID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, igFollowers, expiryDays)
+	_, _ = s.connectInstagramWithMeta(userID, igUsername, igName, igAccountType, false, finalToken, false, igUserID, fbPageName, fbPageID, igFollowers, expiryDays)
 	log.Printf("[instagram-oauth] CONNECTED user=%s handle=@%s ig_user_id=%s", userID, igUsername, igUserID)
 	http.SetCookie(w, &http.Cookie{Name: "animora_ig_oauth_state", Value: "", Path: "/", MaxAge: -1})
 	http.Redirect(w, r, "/dashboard/integrations?ig_connected=1", http.StatusFound)

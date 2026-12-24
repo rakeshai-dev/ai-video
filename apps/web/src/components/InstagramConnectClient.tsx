@@ -358,7 +358,11 @@ export default function InstagramConnectClient({
                     <div className="flex flex-wrap items-center gap-4 pt-1 font-mono text-xs text-[#A1A1AA]">
                       <span>
                         <strong className="text-white">
-                          {(account.followersCount / 1000).toFixed(1)}K
+                          {account.followersCount >= 1_000_000
+                            ? `${(account.followersCount / 1_000_000).toFixed(1)}M`
+                            : account.followersCount >= 1_000
+                              ? `${(account.followersCount / 1_000).toFixed(1)}K`
+                              : account.followersCount.toLocaleString()}
                         </strong>{" "}
                         Followers
                       </span>
