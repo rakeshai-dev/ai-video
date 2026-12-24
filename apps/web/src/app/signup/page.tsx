@@ -37,6 +37,7 @@ function SignupContent() {
   // Feedback
   const [isLoading, setIsLoading] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [infoBanner, setInfoBanner] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
@@ -58,6 +59,7 @@ function SignupContent() {
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorBanner(null);
+    setInfoBanner(null);
     setErrorCode(null);
     setFieldErrors({});
     setIsLoading(true);
@@ -83,8 +85,19 @@ function SignupContent() {
         return;
       }
 
+      if (data.status === "authenticated") {
+        router.push("/dashboard");
+        router.refresh();
+        return;
+      }
+
       if (data.devOtpPreview) {
         setDevOtpPreview(data.devOtpPreview);
+      }
+      if (data.emailWarning) {
+        setErrorBanner(data.emailWarning);
+      } else if (data.emailSent) {
+        setInfoBanner(`Verification code emailed to ${email}. Check your inbox or spam folder.`);
       }
       setResendCooldown(45);
       setStep("verify_otp");
@@ -158,17 +171,30 @@ function SignupContent() {
   const handleResendOtp = async () => {
     if (resendCooldown > 0) return;
     setErrorBanner(null);
-    const res = await fetch("/api/v1/auth/verify-otp", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, action: "resend" }),
-    });
-    const data = await res.json();
-    if (res.ok) {
-      if (data.devOtpPreview) setDevOtpPreview(data.devOtpPreview);
-      setResendCooldown(45);
-    } else {
-      setErrorBanner(data.error || "Could not resend OTP.");
+    setInfoBanner(null);
+    try {
+      const res = await fetch("/api/v1/auth/verify-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, action: "resend" }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        if (data.status === "verified") {
+          router.push("/dashboard");
+          router.refresh();
+          return;
+        }
+        if (data.devOtpPreview) setDevOtpPreview(data.devOtpPreview);
+        if (data.emailSent) {
+          setInfoBanner(`A fresh 6-digit code was emailed to ${email}.`);
+        }
+        setResendCooldown(45);
+      } else {
+        setErrorBanner(data.error || "Could not resend OTP.");
+      }
+    } catch {
+      setErrorBanner("Network error while resending verification code.");
     }
   };
 
@@ -522,6 +548,12 @@ function SignupContent() {
                   >
                     Auto-Fill
                   </button>
+                </div>
+              )}
+
+              {infoBanner && (
+                <div className="p-3 rounded-lg bg-[#10B981]/10 border border-[#10B981]/40 text-[#9BFFCE] text-xs font-mono text-center">
+                  {infoBanner}
                 </div>
               )}
 

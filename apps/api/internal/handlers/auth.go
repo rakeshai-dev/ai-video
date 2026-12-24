@@ -158,6 +158,16 @@ func (s *Server) HandleSignup(w http.ResponseWriter, r *http.Request) {
 	now := time.Now().UTC()
 	nowIso := now.Format(time.RFC3339Nano)
 	otpExpiresAt := now.Add(10 * time.Minute).Format(time.RFC3339Nano)
+	emailConfigured := s.isEmailConfigured()
+	autoVerify := !emailConfigured && strings.EqualFold(s.Cfg.Env, "production")
+	initialVerified := 0
+	var storedOTP any = otpCode
+	var storedOTPExp any = otpExpiresAt
+	if autoVerify {
+		initialVerified = 1
+		storedOTP = nil
+		storedOTPExp = nil
+	}
 
 	baseSlug := strings.Trim(reSlugChar.ReplaceAllString(strings.ToLower(fullName), "-"), "-")
 	if len(baseSlug) > 24 {
@@ -186,8 +196,8 @@ func (s *Server) HandleSignup(w http.ResponseWriter, r *http.Request) {
 			id, email, full_name, password_hash, password_salt,
 			email_verified, otp_code, otp_expires_at, otp_attempts,
 			plan_tier, credits_balance, workspace_slug, timezone, niche, created_at, updated_at
-		) VALUES (?, ?, ?, ?, ?, 0, ?, ?, 0, 'starter_free', 15, ?, 'Asia/Kolkata', ?, ?, ?)`,
-		userID, email, fullName, hash, salt, otpCode, otpExpiresAt, workspaceSlug, niche, nowIso, nowIso,
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 'starter_free', 15, ?, 'Asia/Kolkata', ?, ?, ?)`,
+		userID, email, fullName, hash, salt, initialVerified, storedOTP, storedOTPExp, workspaceSlug, niche, nowIso, nowIso,
 	); err != nil {
 		writeError(w, http.StatusInternalServerError, "Unable to create studio account.")
 		return
@@ -212,6 +222,28 @@ func (s *Server) HandleSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if autoVerify {
+		rawToken, exp, sesErr := s.createSession(userID, r.UserAgent(), clientIP(r), 14)
+		if sesErr == nil {
+			s.setSessionCookie(w, rawToken, exp)
+		}
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"status":         "authenticated",
+			"autoVerified":   true,
+			"userId":         userID,
+			"email":          email,
+			"workspaceSlug":  workspaceSlug,
+			"creditsGranted": 15,
+			"user": map[string]any{
+				"id":             userID,
+				"email":          email,
+				"fullName":       fullName,
+				"creditsBalance": 15,
+			},
+		})
+		return
+	}
+
 	resp := map[string]any{
 		"status":         "verification_required",
 		"userId":         userID,
@@ -220,7 +252,15 @@ func (s *Server) HandleSignup(w http.ResponseWriter, r *http.Request) {
 		"creditsGranted": 15,
 		"otpExpiresAt":   otpExpiresAt,
 	}
-	if s.Cfg.Env != "production" {
+	if emailConfigured {
+		if sendErr := s.sendSignupOTPEmail(email, fullName, otpCode); sendErr != nil {
+			resp["emailSent"] = false
+			resp["emailWarning"] = fmt.Sprintf("Verification email could not be delivered (%s). Please check your Resend domain/sender configuration and click Resend Code.", sendErr.Error())
+		} else {
+			resp["emailSent"] = true
+			resp["emailDelivery"] = "resend"
+		}
+	} else if !strings.EqualFold(s.Cfg.Env, "production") {
 		resp["devOtpPreview"] = otpCode
 	}
 	writeJSON(w, http.StatusCreated, resp)
@@ -243,9 +283,9 @@ func (s *Server) HandleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "Invalid email address.")
 			return
 		}
-		var userID string
-		var verified int
-		err := s.DB.QueryRow("SELECT id, email_verified FROM users WHERE email = ?", email).Scan(&userID, &verified)
+		var userID, fullName string
+		var verified, creditsBalance int
+		err := s.DB.QueryRow("SELECT id, full_name, email_verified, credits_balance FROM users WHERE email = ?", email).Scan(&userID, &fullName, &verified, &creditsBalance)
 		if err != nil {
 			writeError(w, http.StatusNotFound, "Account not found.")
 			return
@@ -254,17 +294,47 @@ func (s *Server) HandleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "This email is already verified. Please sign in.")
 			return
 		}
-		newOTP := security.GenerateOTPCode()
 		now := time.Now().UTC()
+		nowIso := now.Format(time.RFC3339Nano)
+		if !s.isEmailConfigured() && strings.EqualFold(s.Cfg.Env, "production") {
+			_, _ = s.DB.Exec(`
+				UPDATE users
+				SET email_verified = 1, otp_code = NULL, otp_expires_at = NULL, otp_attempts = 0, updated_at = ?
+				WHERE id = ?`, nowIso, userID)
+			rawToken, exp, sesErr := s.createSession(userID, r.UserAgent(), clientIP(r), 14)
+			if sesErr == nil {
+				s.setSessionCookie(w, rawToken, exp)
+			}
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":       "verified",
+				"autoVerified": true,
+				"user": map[string]any{
+					"id":             userID,
+					"email":          email,
+					"fullName":       fullName,
+					"creditsBalance": creditsBalance,
+				},
+			})
+			return
+		}
+
+		newOTP := security.GenerateOTPCode()
 		expIso := now.Add(10 * time.Minute).Format(time.RFC3339Nano)
 		_, _ = s.DB.Exec("UPDATE users SET otp_code = ?, otp_expires_at = ?, otp_attempts = 0, updated_at = ? WHERE id = ?",
-			newOTP, expIso, now.Format(time.RFC3339Nano), userID)
+			newOTP, expIso, nowIso, userID)
 
 		resp := map[string]any{
 			"status":       "resent",
 			"otpExpiresAt": expIso,
 		}
-		if s.Cfg.Env != "production" {
+		if s.isEmailConfigured() {
+			if sendErr := s.sendSignupOTPEmail(email, fullName, newOTP); sendErr != nil {
+				writeError(w, http.StatusBadGateway, fmt.Sprintf("Failed to send verification email via Resend: %s", sendErr.Error()))
+				return
+			}
+			resp["emailSent"] = true
+			resp["emailDelivery"] = "resend"
+		} else if !strings.EqualFold(s.Cfg.Env, "production") {
 			resp["devOtpPreview"] = newOTP
 		}
 		writeJSON(w, http.StatusOK, resp)
@@ -559,8 +629,8 @@ func (s *Server) HandleForgotPassword(w http.ResponseWriter, r *http.Request) {
 	expIso := time.Now().UTC().Add(15 * time.Minute).Format(time.RFC3339Nano)
 	genericMsg := "If an account exists for this email, a 15-minute recovery token has been dispatched."
 
-	var userID string
-	if err := s.DB.QueryRow("SELECT id FROM users WHERE email = ?", email).Scan(&userID); err != nil {
+	var userID, fullName string
+	if err := s.DB.QueryRow("SELECT id, full_name FROM users WHERE email = ?", email).Scan(&userID, &fullName); err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":    "dispatched",
 			"message":   genericMsg,
@@ -579,7 +649,13 @@ func (s *Server) HandleForgotPassword(w http.ResponseWriter, r *http.Request) {
 		"message":   genericMsg,
 		"expiresAt": expIso,
 	}
-	if s.Cfg.Env != "production" {
+	if s.isEmailConfigured() {
+		if sendErr := s.sendPasswordResetEmail(email, fullName, rawReset); sendErr != nil {
+			resp["emailSent"] = false
+		} else {
+			resp["emailSent"] = true
+		}
+	} else if !strings.EqualFold(s.Cfg.Env, "production") {
 		resp["devResetToken"] = rawReset
 	}
 	writeJSON(w, http.StatusOK, resp)

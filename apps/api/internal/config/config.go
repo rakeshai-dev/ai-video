@@ -32,6 +32,8 @@ type Config struct {
 	CloudinaryAPIKey      string
 	CloudinaryAPISecret   string
 	StripeSecretKey       string
+	ResendAPIKey          string
+	EmailFrom             string
 	VaultEncryptionSecret string
 	AppURL                string
 	AllowedOrigins        []string
@@ -104,6 +106,8 @@ func Load() *Config {
 		CloudinaryAPIKey:      os.Getenv("CLOUDINARY_API_KEY"),
 		CloudinaryAPISecret:   os.Getenv("CLOUDINARY_API_SECRET"),
 		StripeSecretKey:       os.Getenv("STRIPE_SECRET_KEY"),
+		ResendAPIKey:          strings.TrimSpace(os.Getenv("RESEND_API_KEY")),
+		EmailFrom:             strings.TrimSpace(getEnv("EMAIL_FROM", getEnv("RESEND_FROM_EMAIL", "Animora Studio <onboarding@resend.dev>"))),
 		VaultEncryptionSecret: vaultKey,
 		AppURL:                appURL,
 		AllowedOrigins:        allowedOrigins,

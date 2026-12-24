@@ -27,6 +27,7 @@ func (s *Server) HandleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":            "healthy",
 		"database":          "sqlite-wal-connected",
 		"tablesInitialized": tableCount,
+		"emailConfigured":   s.isEmailConfigured(),
 		"timestamp":         time.Now().UTC().Format(time.RFC3339Nano),
 	})
 }

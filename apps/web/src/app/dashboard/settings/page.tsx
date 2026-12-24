@@ -19,11 +19,11 @@ export default async function AccountAndSecuritySettingsPage() {
 
   let initialSettings: AccountSettingsPayload;
   if (shouldUseRemoteGoSSR()) {
-    const remote = await fetchGoSSR<{ settings?: AccountSettingsPayload }>("/api/v1/account/settings");
-    if (!remote?.settings) {
+    const remote = await fetchGoSSR<AccountSettingsPayload>("/api/v1/account/settings");
+    if (!remote || !remote.profile) {
       redirect("/login");
     }
-    initialSettings = remote.settings;
+    initialSettings = remote;
   } else {
     const cookieStore = await cookies();
     const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value ?? null;
