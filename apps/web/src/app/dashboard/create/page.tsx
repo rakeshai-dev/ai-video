@@ -4,7 +4,6 @@ import { getCurrentUser } from "@/lib/auth";
 import { getMemberBrandKit } from "@/lib/brand-kit";
 import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
 import {
-  generateBrainstormIdeas,
   isRealApiKey,
   VOICE_CATALOG,
 } from "@/lib/ai-generator";
@@ -37,19 +36,7 @@ export default async function CreateVideoWizardPage({
       ? "kids_counting"
       : "diagram_flow";
 
-  const initialTopic =
-    resolvedParams.topic?.trim() ||
-    (initialTemplate === "kids_counting"
-      ? "Count 1 to 5 Golden Stars & Learn Alphabet A-to-E"
-      : "How Solar Panels Turn Sunlight Into Home Electricity");
-
-  const { ideas, providerUsed } = await generateBrainstormIdeas({
-    topic: initialTopic,
-    primaryTemplate: initialTemplate,
-    durationSec: 60,
-    variationSeed: 0,
-  });
-
+  const initialTopic = resolvedParams.topic?.trim() || "";
   const elevenlabsConfigured = isRealApiKey(process.env.ELEVENLABS_API_KEY);
   let defaultVoiceEngine: "edge_tts" | "elevenlabs" = "edge_tts";
   let defaultVoiceId = "en-US-ChristopherNeural";
@@ -83,8 +70,8 @@ export default async function CreateVideoWizardPage({
       elevenlabsConfigured={elevenlabsConfigured}
       initialTopic={initialTopic}
       initialTemplate={initialTemplate}
-      initialIdeas={ideas}
-      initialProvider={providerUsed}
+      initialIdeas={[]}
+      initialProvider="Gemini 2.5 Flash + Groq"
       defaultVoiceEngine={defaultVoiceEngine}
       defaultVoiceId={defaultVoiceId}
     />

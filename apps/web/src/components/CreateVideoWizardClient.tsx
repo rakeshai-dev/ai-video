@@ -20,38 +20,6 @@ interface CreateVideoWizardClientProps {
   defaultVoiceId?: string;
 }
 
-const INSPIRATION_PRESETS: Array<{
-  emoji: string;
-  label: string;
-  prompt: string;
-  template: SceneType;
-}> = [
-  {
-    emoji: "🤖",
-    label: "3D Dora-Bot Gadget Story",
-    prompt: "3D robot cat pulls a magical gadget and sky copter from his 4D pocket to help his schoolboy best friend fly above the town",
-    template: "cartoon_3d",
-  },
-  {
-    emoji: "🦁",
-    label: "Lions, Cat & Donkey Story",
-    prompt: "Two lions are fighting each other and a cat and a donkey are recording this video, then they spread this video in the whole forest",
-    template: "cartoon_story",
-  },
-  {
-    emoji: "⚡",
-    label: "Solar & Batteries",
-    prompt: "Explain how silicon solar panels turn sunlight photons into home AC electricity",
-    template: "diagram_flow",
-  },
-  {
-    emoji: "🍎",
-    label: "Kids Alphabet & Counting",
-    prompt: "Count 1 to 5 shiny orchard apples and learn alphabet letters A to E",
-    template: "kids_counting",
-  },
-];
-
 const ANIMATION_ENGINES: Array<{
   id: SceneType;
   label: string;
@@ -111,13 +79,9 @@ export default function CreateVideoWizardClient({
   const [variationSeed, setVariationSeed] = useState<number>(1);
   const [isBrainstorming, setIsBrainstorming] = useState(false);
 
-  // Custom Script Mode State
-  const [customTitle, setCustomTitle] = useState(
-    initialIdeas[0]?.title || "How Solar Panels Turn Sunlight Into Home Electricity"
-  );
-  const [customScript, setCustomScript] = useState(
-    "Have you ever wondered how a flat glass panel on your roof powers an entire house using only sunlight?\n\nInside every solar cell are two specially treated silicon layers that create a built-in electric field.\n\nWhen photons strike the silicon atoms, they knock electrons loose into direct electrical current, and your inverter converts that DC power into clean 240V AC electricity for every outlet in your home!"
-  );
+  // Custom Script Mode State (starts clean with zero dummy text)
+  const [customTitle, setCustomTitle] = useState("");
+  const [customScript, setCustomScript] = useState("");
 
   // Format, Engine & Voice State
   const [durationSec, setDurationSec] = useState<30 | 40 | 60 | 90>(
@@ -293,7 +257,11 @@ export default function CreateVideoWizardClient({
         : (topicPrompt.trim() || selectedIdea?.title || "").trim();
 
     if (resolvedTitle.length < 3) {
-      setErrorBanner("Please provide a video title of at least 3 characters.");
+      setErrorBanner(
+        mode === "custom_script"
+          ? "Please enter a video title of at least 3 characters."
+          : "Please enter your video topic or prompt above (at least 3 characters)."
+      );
       return;
     }
     if (mode === "custom_script" && customScript.trim().length < 15) {
@@ -522,7 +490,7 @@ export default function CreateVideoWizardClient({
                       type="text"
                       value={topicPrompt}
                       onChange={(e) => setTopicPrompt(e.target.value)}
-                      placeholder="e.g. How semiconductors work, or Kids counting 1 to 5..."
+                      placeholder="Describe the exact video you want to create..."
                       className="w-full bg-[#09090B] border border-[#27272A] focus:border-[#FF4F28] rounded-xl pl-11 pr-20 py-3.5 text-sm text-white placeholder:text-[#71717A] focus:outline-none transition-colors"
                     />
                     <kbd className="hidden sm:inline-block absolute right-3 px-2 py-1 rounded bg-[#18181D] border border-[#27272A] text-[10px] font-mono text-[#A1A1AA]">
@@ -530,157 +498,161 @@ export default function CreateVideoWizardClient({
                     </kbd>
                   </form>
 
-                  {/* Quick Inspiration Chips */}
-                  <div className="space-y-1.5">
-                    <div className="text-[10px] font-mono uppercase tracking-wider text-[#71717A]">
-                      Quick Inspiration Presets:
-                    </div>
-                    <div className="flex flex-wrap gap-2">
-                      {INSPIRATION_PRESETS.map((preset) => (
-                        <button
-                          key={preset.label}
-                          type="button"
-                          disabled={isBrainstorming}
-                          onClick={() => {
-                            setTopicPrompt(preset.prompt);
-                            setPrimaryTemplate(preset.template);
-                            runBrainstorm(preset.prompt, preset.template);
-                          }}
-                          className="px-2.5 py-1.5 rounded-lg bg-[#18181D] hover:bg-[#27272A] border border-[#27272A] text-xs text-[#E4E4E7] transition-colors inline-flex items-center gap-1.5"
-                        >
-                          <span>{preset.emoji}</span>
-                          <span>{preset.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
                   {/* Prompt Action Footer */}
                   <div className="pt-2 border-t border-[#27272A] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex items-center gap-1.5 text-[11px] text-[#A1A1AA]">
                       <span className="material-symbols-outlined text-[#10B981] text-base">
                         verified
                       </span>
-                      <span>AI generates hook-driven educational angles &amp; diagram structures</span>
+                      <span>Type your prompt &amp; generate directly, or brainstorm AI hooks first</span>
                     </div>
                     <button
                       type="button"
-                      disabled={isBrainstorming}
+                      disabled={isBrainstorming || topicPrompt.trim().length < 2}
                       onClick={() => runBrainstorm()}
-                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#18181D] hover:bg-[#27272A] border border-[#FF4F28]/40 text-[#FFB4A4] font-display font-bold text-xs transition-all disabled:opacity-50"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#18181D] hover:bg-[#27272A] border border-[#FF4F28]/40 text-[#FFB4A4] font-display font-bold text-xs transition-all disabled:opacity-40"
                     >
                       <span
                         className={`material-symbols-outlined text-base ${
                           isBrainstorming ? "animate-spin" : ""
                         }`}
                       >
-                        refresh
+                        {ideas.length > 0 ? "refresh" : "auto_awesome"}
                       </span>
                       <span>
                         {isBrainstorming
-                          ? "Brainstorming 5 Concepts..."
-                          : "Re-generate 5 Fresh Hooks (0 Credits)"}
+                          ? "Brainstorming AI Concepts..."
+                          : ideas.length > 0
+                          ? "Re-generate 5 Fresh Hooks (0 Credits)"
+                          : "Brainstorm 5 AI Hooks (Optional • 0 Credits)"}
                       </span>
                     </button>
                   </div>
                 </div>
 
-                {/* 5 Generated Concept Cards Stack */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-mono font-bold uppercase tracking-wider text-white">
-                        5 Generated Video Concepts
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#FF4F28]/15 border border-[#FF4F28]/30 text-[#FFB4A4] font-mono text-[10px] font-bold">
-                        1 SELECTED
-                      </span>
-                    </div>
-                    <span className="text-[11px] font-mono text-[#71717A] hidden sm:inline">
-                      Click any card to load format &amp; engine
-                    </span>
-                  </div>
-
+                {/* Generated Concept Cards (Only shown after user explicitly requests AI brainstorm) */}
+                {ideas.length > 0 ? (
                   <div className="space-y-3">
-                    {ideas.map((idea, index) => {
-                      const selected = idea.id === selectedIdea?.id;
-                      return (
-                        <div
-                          key={idea.id}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleSelectIdea(idea)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              handleSelectIdea(idea);
-                            }
-                          }}
-                          className={`relative p-4 rounded-2xl border transition-all cursor-pointer ${
-                            selected
-                              ? "bg-[#17171E] border-[#FF4F28] shadow-[0_0_28px_rgba(255,79,40,0.14)]"
-                              : "bg-[#121216] border-[#27272A] hover:border-[#3F3F46]"
-                          }`}
-                        >
-                          <div className="flex items-start justify-between gap-3">
-                            <div className="space-y-1.5 min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
-                                    selected
-                                      ? "bg-[#FF4F28] text-[#09090B]"
-                                      : "bg-[#18181D] text-[#A1A1AA]"
-                                  }`}
-                                >
-                                  CONCEPT 0{index + 1}
-                                </span>
-                                <span className="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] font-mono text-[10px] text-[#9BFFCE]">
-                                  {idea.badge}
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-mono font-bold uppercase tracking-wider text-white">
+                          {ideas.length} AI Video Concepts
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#FF4F28]/15 border border-[#FF4F28]/30 text-[#FFB4A4] font-mono text-[10px] font-bold">
+                          1 SELECTED
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIdeas([]);
+                          setSelectedIdeaId("");
+                        }}
+                        className="text-[11px] font-mono text-[#A1A1AA] hover:text-white underline"
+                      >
+                        Clear concepts
+                      </button>
+                    </div>
+
+                    <div className="space-y-3">
+                      {ideas.map((idea, index) => {
+                        const selected = idea.id === selectedIdea?.id;
+                        return (
+                          <div
+                            key={idea.id}
+                            role="button"
+                            tabIndex={0}
+                            onClick={() => handleSelectIdea(idea)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                handleSelectIdea(idea);
+                              }
+                            }}
+                            className={`relative p-4 rounded-2xl border transition-all cursor-pointer ${
+                              selected
+                                ? "bg-[#17171E] border-[#FF4F28] shadow-[0_0_28px_rgba(255,79,40,0.14)]"
+                                : "bg-[#121216] border-[#27272A] hover:border-[#3F3F46]"
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="space-y-1.5 min-w-0 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`px-2 py-0.5 rounded font-mono text-[10px] font-bold uppercase ${
+                                      selected
+                                        ? "bg-[#FF4F28] text-[#09090B]"
+                                        : "bg-[#18181D] text-[#A1A1AA]"
+                                    }`}
+                                  >
+                                    CONCEPT 0{index + 1}
+                                  </span>
+                                  <span className="px-2 py-0.5 rounded bg-[#09090B] border border-[#27272A] font-mono text-[10px] text-[#9BFFCE]">
+                                    {idea.badge}
+                                  </span>
+                                </div>
+                                <h3 className="font-display font-bold text-sm sm:text-base text-white leading-snug">
+                                  {idea.title}
+                                </h3>
+                              </div>
+
+                              <div
+                                className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
+                                  selected
+                                    ? "bg-[#FF4F28] text-[#09090B]"
+                                    : "bg-[#18181D] text-[#71717A]"
+                                }`}
+                              >
+                                <span className="material-symbols-outlined text-base font-bold">
+                                  {selected ? "check" : "radio_button_unchecked"}
                                 </span>
                               </div>
-                              <h3 className="font-display font-bold text-sm sm:text-base text-white leading-snug">
-                                {idea.title}
-                              </h3>
                             </div>
 
                             <div
-                              className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 ${
-                                selected
-                                  ? "bg-[#FF4F28] text-[#09090B]"
-                                  : "bg-[#18181D] text-[#71717A]"
+                              className={`mt-3 p-3 rounded-xl bg-[#09090B] text-xs leading-relaxed ${
+                                selected ? "border-l-2 border-[#FF4F28]" : "border border-[#27272A]"
                               }`}
                             >
-                              <span className="material-symbols-outlined text-base font-bold">
-                                {selected ? "check" : "radio_button_unchecked"}
+                              <p className="text-[#E4E4E7] font-medium">&ldquo;{idea.hookLine}&rdquo;</p>
+                              <p className="mt-2 pt-2 border-t border-[#27272A]/70 text-[11px] font-mono text-[#9BFFCE]">
+                                🎬 Scene Plan: {idea.visualConcept}
+                              </p>
+                            </div>
+
+                            <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#A1A1AA]">
+                              <span className="px-2 py-0.5 rounded bg-[#18181D] text-[#F59E0B]">
+                                Engine: {templateLabel(idea.recommendedTemplate)}
                               </span>
+                              <span>•</span>
+                              <span>{idea.recommendedDurationSec}s Target</span>
+                              <span>•</span>
+                              <span>{aspectRatio}</span>
                             </div>
                           </div>
-
-                          <div
-                            className={`mt-3 p-3 rounded-xl bg-[#09090B] text-xs leading-relaxed ${
-                              selected ? "border-l-2 border-[#FF4F28]" : "border border-[#27272A]"
-                            }`}
-                          >
-                            <p className="text-[#E4E4E7] font-medium">&ldquo;{idea.hookLine}&rdquo;</p>
-                            <p className="mt-2 pt-2 border-t border-[#27272A]/70 text-[11px] font-mono text-[#9BFFCE]">
-                              🎬 Scene Plan: {idea.visualConcept}
-                            </p>
-                          </div>
-
-                          <div className="mt-3 flex flex-wrap items-center gap-2 text-[10px] font-mono text-[#A1A1AA]">
-                            <span className="px-2 py-0.5 rounded bg-[#18181D] text-[#F59E0B]">
-                              Engine: {templateLabel(idea.recommendedTemplate)}
-                            </span>
-                            <span>•</span>
-                            <span>{idea.recommendedDurationSec}s Target</span>
-                            <span>•</span>
-                            <span>{aspectRatio}</span>
-                          </div>
-                        </div>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
+                ) : (
+                  <div className="p-5 rounded-2xl bg-[#121216]/70 border border-dashed border-[#27272A] flex items-start gap-3">
+                    <span className="material-symbols-outlined text-[#FF4F28] text-xl mt-0.5">
+                      edit_square
+                    </span>
+                    <div className="space-y-1 text-xs">
+                      <div className="font-display font-bold text-white">
+                        Ready for your own topic
+                      </div>
+                      <p className="text-[#A1A1AA] leading-relaxed">
+                        Enter your video idea above, pick your duration, animation engine, and voice
+                        on the right, then click{" "}
+                        <strong className="text-white">Generate Script &amp; Storyboard</strong> — or
+                        use <strong className="text-[#FFB4A4]">Brainstorm 5 AI Hooks</strong> if you
+                        want AI angle suggestions first.
+                      </p>
+                    </div>
+                  </div>
+                )}
               </>
             ) : (
               /* MODE 2: CUSTOM SCRIPT / LECTURE NOTES EDITOR */
@@ -707,7 +679,7 @@ export default function CreateVideoWizardClient({
                     type="text"
                     value={customTitle}
                     onChange={(e) => setCustomTitle(e.target.value)}
-                    placeholder="e.g. How Solar Panels Convert Photons Into Home Power"
+                    placeholder="Enter your video title..."
                     className="w-full bg-[#09090B] border border-[#27272A] focus:border-[#FF4F28] rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none"
                   />
                 </div>
