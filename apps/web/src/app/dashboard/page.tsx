@@ -7,6 +7,8 @@ import DashboardClient from "@/components/DashboardClient";
 
 type DashboardTelemetry = ReturnType<typeof getDashboardTelemetry>;
 
+export const dynamic = "force-dynamic";
+
 export default async function PersonalDashboardPage() {
   const user = await getCurrentUser();
   if (!user) {
@@ -15,11 +17,13 @@ export default async function PersonalDashboardPage() {
 
   let telemetry: DashboardTelemetry;
   if (shouldUseRemoteGoSSR()) {
-    const remote = await fetchGoSSR<{ telemetry?: DashboardTelemetry }>("/api/v1/projects");
-    if (!remote?.telemetry) {
-      redirect("/login");
-    }
-    telemetry = remote.telemetry;
+    const remote = await fetchGoSSR<Partial<DashboardTelemetry>>("/api/v1/projects");
+    telemetry = {
+      totalProjects: remote?.totalProjects ?? 0,
+      renderedExports: remote?.renderedExports ?? 0,
+      scheduledReels: remote?.scheduledReels ?? 0,
+      projects: Array.isArray(remote?.projects) ? remote.projects : [],
+    };
   } else {
     telemetry = getDashboardTelemetry(user.id);
   }

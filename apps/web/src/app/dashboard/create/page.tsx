@@ -2,6 +2,7 @@ import React from "react";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { getMemberBrandKit } from "@/lib/brand-kit";
+import { fetchGoSSR, shouldUseRemoteGoSSR } from "@/lib/go-ssr";
 import {
   generateBrainstormIdeas,
   isRealApiKey,
@@ -50,10 +51,30 @@ export default async function CreateVideoWizardPage({
   });
 
   const elevenlabsConfigured = isRealApiKey(process.env.ELEVENLABS_API_KEY);
-  const brandKit = getMemberBrandKit(
-    user.id,
-    user.instagramHandle || `@${user.workspaceSlug}`
-  );
+  let defaultVoiceEngine: "edge_tts" | "elevenlabs" = "edge_tts";
+  let defaultVoiceId = "en-US-AndrewNeural";
+
+  if (shouldUseRemoteGoSSR()) {
+    const remote = await fetchGoSSR<{
+      brandKit?: {
+        defaultVoiceEngine?: "edge_tts" | "elevenlabs";
+        defaultVoiceId?: string;
+      };
+    }>("/api/v1/brand-kit");
+    if (remote?.brandKit?.defaultVoiceEngine) {
+      defaultVoiceEngine = remote.brandKit.defaultVoiceEngine;
+    }
+    if (remote?.brandKit?.defaultVoiceId) {
+      defaultVoiceId = remote.brandKit.defaultVoiceId;
+    }
+  } else {
+    const brandKit = getMemberBrandKit(
+      user.id,
+      user.instagramHandle || `@${user.workspaceSlug}`
+    );
+    defaultVoiceEngine = brandKit.defaultVoiceEngine;
+    defaultVoiceId = brandKit.defaultVoiceId;
+  }
 
   return (
     <CreateVideoWizardClient
@@ -64,8 +85,8 @@ export default async function CreateVideoWizardPage({
       initialTemplate={initialTemplate}
       initialIdeas={ideas}
       initialProvider={providerUsed}
-      defaultVoiceEngine={brandKit.defaultVoiceEngine}
-      defaultVoiceId={brandKit.defaultVoiceId}
+      defaultVoiceEngine={defaultVoiceEngine}
+      defaultVoiceId={defaultVoiceId}
     />
   );
 }
