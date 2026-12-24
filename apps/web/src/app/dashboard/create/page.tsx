@@ -52,7 +52,7 @@ export default async function CreateVideoWizardPage({
 
   const elevenlabsConfigured = isRealApiKey(process.env.ELEVENLABS_API_KEY);
   let defaultVoiceEngine: "edge_tts" | "elevenlabs" = "edge_tts";
-  let defaultVoiceId = "en-US-AndrewNeural";
+  let defaultVoiceId = "en-US-ChristopherNeural";
 
   if (shouldUseRemoteGoSSR()) {
     const remote = await fetchGoSSR<{
