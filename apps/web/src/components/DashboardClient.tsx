@@ -199,11 +199,7 @@ export default function DashboardClient({ user, initialTelemetry }: DashboardCli
               <button
                 key={eng.id}
                 type="button"
-                onClick={() =>
-                  router.push(
-                    `/dashboard/create?template=${eng.id}&topic=${encodeURIComponent(eng.topic)}`
-                  )
-                }
+                onClick={() => router.push(`/dashboard/create?template=${eng.id}`)}
                 className="group bg-[#121216] hover:bg-[#18181D] border border-[#27272A] hover:border-[#FF4F28]/50 rounded-xl p-4 text-left flex flex-col justify-between min-h-[128px] transition-all"
               >
                 <div
