@@ -865,6 +865,17 @@ export default function PublicHomepage() {
             <span className="font-display font-bold text-sm text-white">Animora Studio</span>
             <span className="text-xs text-[#71717A]">• Obsidian Cinema Engine</span>
           </div>
+          <div className="flex items-center gap-4 text-xs font-mono text-[#A1A1AA]">
+            <Link href="/privacy" className="hover:text-white transition-colors">
+              Privacy Policy
+            </Link>
+            <Link href="/terms" className="hover:text-white transition-colors">
+              Terms
+            </Link>
+            <Link href="/data-deletion" className="hover:text-white transition-colors">
+              Data Deletion
+            </Link>
+          </div>
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#121216] border border-[#27272A] font-mono text-[10px] text-[#9BFFCE]">
             <span className="w-1.5 h-1.5 rounded-full bg-[#10B981]" />
             <span>Signal Jade • All AI Engines Operational</span>
